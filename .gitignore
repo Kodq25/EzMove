@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.buildozer/
+bin/
+*.db
+*.db-wal
+*.db-shm
+PythonApp/config.json
+PythonApp/.kivy/
+# Local Android toolchains, downloads, and signing material
+PythonApp/cache/
+PythonApp/toolchain/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.password
+.env
+.env.*

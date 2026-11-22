@@ -1,0 +1,8 @@
+{
+  "routing_url": "https://router.project-osrm.org",
+  "geocoding_url": "https://nominatim.openstreetmap.org",
+  "firebase": {
+    "api_key": "",
+    "project_id": ""
+  }
+}

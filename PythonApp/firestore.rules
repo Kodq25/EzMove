@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function ownsExisting() { return signedIn() && resource.data.ownerUid == request.auth.uid; }
+    function ownsNew() { return signedIn() && request.resource.data.ownerUid == request.auth.uid; }
+    match /{collection}/{id} {
+      allow read: if collection in ['devices', 'routes', 'navigationSessions'] && ownsExisting();
+      allow create: if collection in ['devices', 'routes', 'navigationSessions'] && ownsNew();
+      allow update: if collection in ['devices', 'routes', 'navigationSessions'] && ownsExisting() && ownsNew();
+    }
+    match /navigationSessions/{sessionId}/locationUpdates/{id} {
+      allow read: if ownsExisting();
+      allow create: if ownsNew() &&
+        getAfter(/databases/$(database)/documents/navigationSessions/$(sessionId)).data.ownerUid == request.auth.uid;
+      allow update: if ownsExisting() && ownsNew();
+    }
+    match /places/{id} {
+      allow read: if signedIn();
+      allow create: if ownsNew();
+      allow update: if ownsExisting() && ownsNew();
+    }
+  }
+}
