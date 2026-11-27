@@ -54,3 +54,19 @@ class ReverseTests(unittest.TestCase):
                 {'navapp.android_geocoder': types.SimpleNamespace(reverse=Mock(side_effect=RuntimeError()))}):
             self.assertEqual(Geocoder(store,transport=transport).reverse(Point(4.9,-1.75)), 'Market Road')
         transport.assert_called_once()
+
+    def test_native_destination_lookup_before_http(self):
+        import os, sys, types
+        from unittest.mock import patch
+        store = Store(':memory:')
+        self.addCleanup(store.close)
+        point = Point(4.9,-1.75)
+        native = Mock(return_value=point)
+        transport = Mock()
+        with patch.dict(os.environ, {'ANDROID_ARGUMENT':'test'}), patch.dict(sys.modules,
+                {'navapp.android_geocoder': types.SimpleNamespace(search=native)}):
+            service = Geocoder(store,transport=transport)
+            self.assertEqual(service.search('Test junction'),point)
+            self.assertEqual(service.search('Test junction'),point)
+        native.assert_called_once_with('Test junction')
+        transport.assert_not_called()

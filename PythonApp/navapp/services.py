@@ -84,12 +84,21 @@ class Geocoder:
             cached = self.store.get("geocode:" + key)
             if cached:
                 return Point(*cached)
+            if 'ANDROID_ARGUMENT' in os.environ:
+                try:
+                    from .android_geocoder import search
+                    point = search(query)
+                except Exception:
+                    point = None
+                if point is not None:
+                    self.store.set("geocode:" + key, [point.latitude, point.longitude])
+                    return point
             time.sleep(max(0, 1.1 - (time.monotonic() - self.last_request)))
             self.last_request = time.monotonic()
             data = self.transport(self.base_url + "/search?" + urlencode(
                 {"q": query, "format": "jsonv2", "limit": 1}))
             if not data:
-                raise ServiceError("Destination not found")
+                raise ServiceError("Destination not found. Add the town/city or use a saved location.")
             try:
                 point = Point(float(data[0]["lat"]), float(data[0]["lon"]))
             except (KeyError, IndexError, TypeError, ValueError) as error:

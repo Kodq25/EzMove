@@ -124,8 +124,9 @@ rerouting preference with Android's `run-as`:
 .venv\Scripts\python.exe PythonApp\tools\export_java_data.py --adb "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" --serial emulator-5554 --stage
 ```
 
-Open the Python app's Settings and tap **Import Java history and settings**.
-Alternatively paste the exported JSON into the import field. Imports are
+The Settings import interface has been removed. Export staging alone does not
+import data; the developer migration API `navapp.migration.import_legacy` remains
+available for controlled migrations. Imports are
 transactional and repeatable, retain newer searches and existing Python settings,
 and keep the latest 20 history entries. The original app is not modified.
 Non-debuggable installs require an export from the original app; this tool does
@@ -144,8 +145,9 @@ The repository does not contain a Firebase project configuration. To connect one
 3. Enable Anonymous sign-in in Firebase Authentication and create the Firestore
    database. Review and deploy `firestore.rules` for the target project. These
    rules are provided but have **not** been deployed by this migration.
-4. Rebuild the APK to include the configuration. In Settings, enable cloud sync.
-   This uploads pending routes, session records, GPS logs and saved places.
+4. Rebuild the APK to include the configuration. Settings no longer exposes cloud
+   sharing controls. Existing sync preferences are preserved; new installations
+   default to sync disabled. Configuration alone does not enable uploads.
 
 The REST client uses Firebase ID tokens and refresh tokens, so Firestore security
 rules apply. Tokens are stored in app-private SQLite; Android backup is disabled.
@@ -171,8 +173,8 @@ remain pending with a visible sync error.
 
 ## Service configuration
 
-Routing, geocoding and tile endpoints can be changed in Settings without an app
-update. Defaults use the public OSRM, Nominatim and OpenStreetMap tile services.
+Service addresses are developer configuration and are no longer editable in
+Settings. Settings contains appearance, distance units and automatic rerouting. Defaults use the public OSRM, Nominatim and OpenStreetMap tile services.
 Searches are user-triggered, cached and serialized at no more than one request
 per 1.1 seconds on a device. The Nominatim public-service limit applies across
 the whole app's users; use an appropriate hosted service or shared rate-limited

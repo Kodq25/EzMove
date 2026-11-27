@@ -38,9 +38,10 @@ class OrientedMap(StencilView):
         self.transform.size = self.map_view.size = (side, side)
         self.transform.center = self.center
         self.transform.rotation = self.heading
+        self.transform.center = self.center
 
     def rotate_map(self, *_args):
-        self.transform.rotation = self.heading
+        self.layout_map()
 
     def update_background(self, *_args):
         self.background.pos = self.map_view.pos

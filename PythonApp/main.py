@@ -1,3 +1,5 @@
+from navapp.ui.components import StatusBadge, NeutralAction
+from kivy.uix.floatlayout import FloatLayout
 """NavApp Android entry point; also runs as a desktop preview."""
 import json
 import logging
@@ -15,7 +17,6 @@ from kivy.core.window import Window
 from kivy.graphics import Color, Ellipse, Line
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.checkbox import CheckBox
 from kivy.uix.screenmanager import Screen, ScreenManager, NoTransition
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.progressbar import ProgressBar
@@ -34,9 +35,8 @@ from navapp.compass import Compass
 from navapp.android_back import AndroidBack
 from navapp.heading import bearing, smooth_heading
 from navapp.map_orientation import OrientedMap
-from navapp.migration import import_legacy
 from navapp.models import Point, Fix, parse_coordinates
-from navapp.services import RoutingService, Geocoder, secure_url
+from navapp.services import RoutingService, Geocoder
 from navapp.storage import Store
 from navapp.viewmodel import MapViewModel
 
@@ -118,7 +118,7 @@ class NavApp(HomeUI, App):
         theme.select(self.store.get("theme", "system"))
         Window.softinput_mode = "below_target"
         root = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(6))
-        self.status = label("", 42)
+        self.status = StatusBadge(text="")
         self.screens = ScreenManager(transition=NoTransition())
         root.add_widget(self.screens)
         self.build_map()
@@ -126,13 +126,11 @@ class NavApp(HomeUI, App):
         self.build_history()
         self.build_places()
         self.build_settings()
-        menu = self.screen("menu")
-        menu.add_widget(label("Menu",48))
-        for title, target in (("Places","places"),("History","history"),("Settings","settings")):
-            menu.add_widget(button(title,lambda target=target:self.show(target)))
+        from navapp.ui.menu import build_menu
+        build_menu(self)
         nav = BoxLayout(size_hint_y=None, height=dp(64), spacing=dp(4))
         self.nav_buttons = {}
-        for title, name in (("HOME", "search"), ("ROUTE", "map"), ("MENU", "menu")):
+        for title, name in (("Home", "search"), ("Route", "map"), ("Menu", "menu")):
             item = NavButton(icon=name, text=title, font_size="10sp")
             item.bind(on_release=lambda _item, name=name: self.show(name))
             self.nav_buttons[name] = item
@@ -159,10 +157,16 @@ class NavApp(HomeUI, App):
 
     def build_map(self):
         screen = Screen(name="map")
-        box = BoxLayout(orientation="vertical", spacing=dp(5))
-        self.map_status = label("Explore the map", 48)
-        box.add_widget(self.map_status)
-        self.progress = ProgressBar(max=100, size_hint_y=None, height=dp(5))
+        box = BoxLayout(orientation="vertical", spacing=0)
+        header = BoxLayout(size_hint_y=None,height=dp(56),padding=[dp(18),dp(12)],spacing=dp(12))
+        title = label('Route',32)
+        title.bold = True
+        title.font_size = '20sp'
+        header.add_widget(title)
+        self.map_status = StatusBadge(text='Choose a destination', size_hint_x=None, width=dp(166))
+        header.add_widget(self.map_status)
+        box.add_widget(header)
+        self.progress = ProgressBar(max=100, size_hint_y=None, height=0, opacity=0)
         box.add_widget(self.progress)
         tile_url = self.store.get("tile_url", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
         # MapView's shared downloader may already use a different cache directory.
@@ -177,16 +181,34 @@ class NavApp(HomeUI, App):
         self.map.add_layer(self.route_layer)
         self.destination_marker = None
         self.oriented_map = OrientedMap(self.map)
-        box.add_widget(self.oriented_map)
-        self.map_box = box
-        box.add_widget(label("© OpenStreetMap contributors · Routing: OSRM", 24))
-        actions = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(5))
-        actions.add_widget(button("Follow me", self.recenter))
-        actions.add_widget(button("North up", self.north_up))
-        self.map_primary = button("Start navigation",self.route_primary)
-        actions.add_widget(self.map_primary)
-        actions.add_widget(button("End route", self.end_navigation))
-        box.add_widget(actions)
+        map_area = FloatLayout()
+        self.oriented_map.pos_hint = {'x':0,'y':0}
+        map_area.add_widget(self.oriented_map)
+        controls = BoxLayout(size_hint=(1,None),height=dp(48),padding=[dp(12),0],spacing=dp(72),pos_hint={'x':0,'y':.025})
+        controls.add_widget(button('Follow me',self.recenter))
+        north = NeutralAction(text='North up',size_hint_y=None,height=dp(48),bold=True)
+        north.bind(on_release=lambda *_:self.north_up())
+        controls.add_widget(north)
+        map_area.add_widget(controls)
+        box.add_widget(map_area)
+        self.map_box = map_area
+        attribution = label('\u00a9 OpenStreetMap contributors \u00b7 Routing: OSRM',22)
+        attribution.font_size = '9sp'
+        attribution.halign = 'center'
+        box.add_widget(attribution)
+        panel = BoxLayout(orientation='vertical',size_hint_y=None,padding=dp(16),spacing=dp(8))
+        panel.bind(minimum_height=panel.setter('height'))
+        self.route_summary = label('No route\nChoose a destination to begin.',48)
+        self.route_summary.font_size = '13sp'
+        panel.add_widget(self.route_summary)
+        actions = BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(10))
+        self.map_primary = button('Start navigation',self.route_primary)
+        self.route_actions = actions
+        self.end_route_button = NeutralAction(text='\u00d7  End route',outlined=True,size_hint_y=None,height=dp(44))
+        self.end_route_button.bind(on_release=lambda *_:self.end_navigation())
+        actions.add_widget(self.end_route_button)
+        panel.add_widget(actions)
+        box.add_widget(panel)
         screen.add_widget(box)
         self.screens.add_widget(screen)
 
@@ -195,25 +217,8 @@ class NavApp(HomeUI, App):
         self.render_history()
 
     def render_history(self):
-        box = self.history_box
-        box.clear_widgets()
-        box.add_widget(label("Your journeys", 52))
-        if not self.store.history():
-            box.add_widget(label("Your recent destinations will appear here.", 72))
-        with self.store.lock:
-            entries = list(self.store.db.execute("SELECT query,ts FROM history ORDER BY ts DESC"))
-        last_day = None
-        for query, stamp in entries:
-            date = datetime.fromisoformat(stamp.replace('Z','+00:00')).astimezone()
-            day = date.strftime('%d %b %Y')
-            if day != last_day:
-                box.add_widget(label(day, 30))
-                last_day = day
-            row = Card(size_hint_y=None, height=dp(64), padding=dp(8), spacing=dp(8))
-            row.add_widget(button(date.strftime("%H:%M") + "  " + query, lambda value=query: self.use_query(value), font_size="13sp"))
-            row.add_widget(button("Delete", lambda value=query: self.delete_history(value), size_hint_x=0.25))
-            box.add_widget(row)
-        box.add_widget(button("Clear history", self.delete_history))
+        from navapp.ui.history import render_history
+        render_history(self)
 
     def delete_history(self, query=None):
         self.store.delete_history(query)
@@ -224,123 +229,60 @@ class NavApp(HomeUI, App):
         self.render_places()
 
     def render_places(self):
-        box = self.places_box
-        box.clear_widgets()
-        box.add_widget(label("Your places", 52))
-        if not self.store.places():
-            box.add_widget(label("Keep the places you love close. Save your current location below.", 72))
-        self.place_name = TextInput(hint_text="Name for your current location", multiline=False,
-                                    size_hint_y=None, height=dp(48))
-        box.add_widget(self.place_name)
-        box.add_widget(button("Save current location", self.save_place))
-        box.add_widget(button("Refresh shared places", self.sync_cloud))
-        for place in self.store.places():
-            query = f"{place['latitude']}, {place['longitude']}"
-            card = Card(orientation='vertical',padding=dp(12),spacing=dp(6),size_hint_y=None,height=dp(110))
-            detail = self.format_distance(distance(self.vm.location.point, Point(place['latitude'],place['longitude']))) + ' away' if self.vm.location else 'Saved location'
-            card.add_widget(label(detail,24))
-            card.add_widget(button(place["name"], lambda value=query, name=place["name"]: self.use_query(value, name)))
-            box.add_widget(card)
+        from navapp.ui.places import render_places
+        render_places(self)
 
     def save_place(self):
         try:
             if self.vm.location is None:
                 raise ValueError("Wait for a GPS location first")
             self.store.save_place(self.place_name.text, self.vm.location.point)
+            self.place_name.text = ""
             self.render_places()
             self.set_message("Place saved on this device")
         except Exception as error:
             self.set_message(str(error))
 
     def build_settings(self):
-        box = self.screen("settings")
-        box.add_widget(label("Make it yours", 52))
-        box.add_widget(label("APPEARANCE", 28))
-        row = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
-        for mode in ('light','dark','system'):
-            row.add_widget(button(mode.title(),lambda mode=mode:self.set_theme(mode)))
-        box.add_widget(row)
-        box.add_widget(label("DISTANCE UNITS", 28))
-        row = BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(8))
-        for unit in ('km','mi'):
-            row.add_widget(button(unit,lambda unit=unit:self.set_units(unit)))
-        box.add_widget(row)
-        box.add_widget(label("NAVIGATION & PRIVACY", 32))
-        box.add_widget(label("Driving routes ? shortest available route. Location updates pause when the app is in the background.", 70))
-        row = BoxLayout(size_hint_y=None, height=dp(48))
-        row.add_widget(label("Reroute when off route"))
-        auto = CheckBox(active=self.store.get("auto_reroute", True), size_hint_x=0.2)
-        self.auto_reroute_checkbox = auto
-        auto.bind(active=lambda _obj, value: self.store.set("auto_reroute", value))
-        row.add_widget(auto)
-        box.add_widget(row)
-        row = BoxLayout(size_hint_y=None, height=dp(48))
-        row.add_widget(label("Sync routes, GPS logs and places to Firebase", 48))
-        sync = CheckBox(active=self.store.get("cloud_enabled", False), size_hint_x=0.2,
-                        disabled=self.cloud is None)
-        sync.bind(active=lambda _obj, value: self.set_cloud_enabled(value))
-        row.add_widget(sync)
-        box.add_widget(row)
-        self.cloud_status = label("", 60)
-        box.add_widget(self.cloud_status)
-        box.add_widget(label("ADVANCED SERVICES (HTTPS)", 32))
-        self.routing_input = TextInput(text=self.router.base_url, multiline=False, size_hint_y=None, height=dp(48))
-        self.geocoding_input = TextInput(text=self.geocoder.base_url, multiline=False, size_hint_y=None, height=dp(48))
-        self.tile_input = TextInput(text=self.map.map_source.url, multiline=False, size_hint_y=None, height=dp(48))
-        for title, widget in (("Driving routes", self.routing_input), ("Place search", self.geocoding_input), ("Map tiles", self.tile_input)):
-            box.add_widget(label(title, 28))
-            box.add_widget(widget)
-        box.add_widget(button("Save service endpoints", self.save_endpoints))
-        box.add_widget(label("Import Java search history and settings", 40))
-        self.legacy_input = TextInput(hint_text="Paste exported JSON, or leave empty to use a staged export",
-                                     size_hint_y=None, height=dp(100))
-        box.add_widget(self.legacy_input)
-        box.add_widget(button("Import Java history and settings", self.import_java_data))
-        box.add_widget(label("NavApp 1.0.0 ? OpenStreetMap / OSRM. Cloud sync is optional and uploads routes and location logs only when enabled.", 90))
-        box.add_widget(label("Help: enable precise location, search a destination, then open Map. "
-                             "Drag to browse; Follow me resumes tracking. GPS pauses while the app is in the background. "
-                             "Internet is needed for new routes and map tiles.", 130))
+        from navapp.ui.settings import build_settings
+        build_settings(self)
 
-    def import_java_data(self):
-        try:
-            raw = self.legacy_input.text.strip()
-            if not raw:
-                source = Path(self.user_data_dir) / "legacy-import.json"
-                if source.stat().st_size > 256_000:
-                    raise ValueError("Legacy export is too large")
-                raw = source.read_text(encoding="utf-8")
-            count = import_legacy(self.store, raw)
-            self.auto_reroute_checkbox.active = self.store.get("auto_reroute", True)
-            self.render_history()
-            self.set_message(f"Import complete: {count} history entries processed; newer data preserved")
-        except FileNotFoundError:
-            self.set_message("Paste an export or stage one with tools/export_java_data.py first")
-        except (ValueError, OSError) as error:
-            self.set_message("Import failed: " + str(error))
+    def back_button(self):
+        from navapp.ui.navigation import BackButton
+        control = BackButton()
+        control.bind(on_release=lambda *_: self.go_back())
+        return control
 
-    def save_endpoints(self):
-        try:
-            route_url, geocode_url, tile_url = [secure_url(widget.text.strip()) for widget in (
-                self.routing_input, self.geocoding_input, self.tile_input)]
-            if not all(key in tile_url for key in ("{z}", "{x}", "{y}")):
-                raise ValueError("Tile URL needs {z}, {x} and {y}")
-            for key, value in (("routing_url", route_url), ("geocoding_url", geocode_url), ("tile_url", tile_url)):
-                self.store.set(key, value)
-            self.router.base_url = route_url
-            self.geocoder.base_url = geocode_url
-            self.map.map_source = MapSource(url=tile_url, attribution="© OpenStreetMap contributors")
-            self.set_message("Service endpoints saved")
-        except ValueError as error:
-            self.set_message(str(error))
+    def go_back(self):
+        history = getattr(self, 'page_history', [])
+        if history:
+            self.show(history.pop(), remember=False)
 
-    def show(self, name):
+    def show(self, name, remember=True):
+        if self.screens.current == name:
+            return
+        nested = {'places', 'history', 'settings'}
+        if remember:
+            current = self.screens.current
+            if name in nested:
+                history = getattr(self, 'page_history', []) if current in nested else []
+                self.page_history = (history + [current if current in nested else 'menu'])[-20:]
+            else:
+                self.page_history = []
         if name == "history":
             self.render_history()
         elif name == "places":
             self.render_places()
+        # NoTransition still removes the outgoing canvas on a later clock tick.
+        # Hide it synchronously so transparent screens can never overlap.
+        self.screens.transition.stop()
+        for screen in self.screens.screens:
+            screen.opacity = 1 if screen.name == name else 0
         self.screens.current = name
+        if name == 'map':
+            self.refresh()
         for key, item in getattr(self, "nav_buttons", {}).items():
-            item.opacity = 1 if key == ("menu" if name in ("places","history","settings") else name) else .6
+            item.active = key == ("menu" if name in ("places","history","settings") else name)
 
     def use_query(self, query, name=None):
         self.destination_input.text = name or query
@@ -352,23 +294,21 @@ class NavApp(HomeUI, App):
         self.destination_input.focus = False
         selection = getattr(self, "destination_selection", None)
         query = selection[1] if selection and selection[0] == self.destination_input.text else self.destination_input.text
-        self.vm.request_destination(query, preview=True)
+        self.vm.request_destination(query, preview=False)
         if self.vm.loading:
             self.show("map")
 
     def format_distance(self, meters):
-        return f"{meters / 1609.344:.2f} mi" if self.store.get('units','km') == 'mi' else f"{meters / 1000:.2f} km"
+        if self.store.get('units','km') == 'mi':
+            return f"{meters * 3.28084:.0f} ft" if meters < 160.9344 else f"{meters / 1609.344:.2f} mi"
+        return f"{meters:.0f} m" if meters < 1000 else f"{meters / 1000:.2f} km"
+
+    def format_duration(self, seconds):
+        return 'under 1 min' if seconds < 60 else f"about {round(seconds / 60)} min"
 
     def route_primary(self):
-        if self.vm.preview:
-            try:
-                self.vm.start_navigation()
-                self.show('map')
-            except Exception as error:
-                self.set_message(str(error))
-        elif self.vm.session_id:
-            self.show('map')
-        else:
+        # Always resolve the current field, even when another route is active.
+        if not self.vm.loading:
             self.search()
 
     def set_theme(self, mode):
@@ -421,6 +361,27 @@ class NavApp(HomeUI, App):
     def on_heading(self, heading):
         self.device_heading = heading
         self.route_layer.heading = heading
+        if self.screens.current == 'map':
+            self.route_layer.reposition()
+
+    def fit_route(self):
+        points = self.vm.route.points if self.vm.route else ()
+        if not points:
+            return
+        self.follow = False
+        self.oriented_map.heading = 0
+        self.map_heading = None
+        south,north = min(p.latitude for p in points),max(p.latitude for p in points)
+        west,east = min(p.longitude for p in points),max(p.longitude for p in points)
+        source = self.map.map_source
+        width = max(dp(80),self.oriented_map.width-dp(80))
+        height = max(dp(80),self.oriented_map.height-dp(160))
+        for zoom in range(min(18,source.max_zoom),source.min_zoom-1,-1):
+            if (abs(source.get_x(zoom,east)-source.get_x(zoom,west)) <= width and
+                    abs(source.get_y(zoom,north)-source.get_y(zoom,south)) <= height):
+                break
+        self.map.zoom = zoom
+        self.map.center_on((south+north)/2,(west+east)/2)
         self.route_layer.reposition()
 
     def north_up(self):
@@ -429,6 +390,7 @@ class NavApp(HomeUI, App):
         self.oriented_map.heading = 0
 
     def recenter(self):
+        self._last_map_center = None
         self.follow = True
         self.refresh()
 
@@ -454,32 +416,51 @@ class NavApp(HomeUI, App):
         elif self.message:
             text = self.message
         elif vm.route:
-            text = f"{self.format_distance(vm.remaining)} {'route preview' if vm.preview else 'remaining'} · about {max(1, round(vm.eta / 60))} min"
+            text = f"{self.format_distance(vm.remaining)} {'route preview' if vm.preview else 'remaining'} · {self.format_duration(vm.eta)}"
         else:
             text = "Ready to navigate" if vm.location else "Waiting for location"
         self.status.text = text
         if hasattr(self,"map_primary"):
             self.map_primary.disabled = not vm.preview
+            if vm.preview and self.map_primary.parent is None:
+                self.route_actions.add_widget(self.map_primary,index=1)
+            elif not vm.preview and self.map_primary.parent:
+                self.route_actions.remove_widget(self.map_primary)
             self.map_primary.text = "Start" if vm.preview else "Navigating" if vm.session_id else "No route"
         if hasattr(self, 'progress'):
             self.progress.value = max(0,min(100,100*(1-vm.remaining/vm.route.distance))) if vm.route and vm.route.distance and not vm.preview else 0
         if hasattr(self, "map_status"):
-            self.map_status.text = text
+            self.map_status.text = 'Route unavailable' if vm.error else 'Finding route' if vm.loading else 'Ready to navigate' if vm.preview else 'Navigating' if vm.session_id else 'Choose a destination'
+            self.route_summary.text = (text + '\nTotal: ' + self.format_distance(vm.route.distance) + ' | ' + self.format_duration(vm.route.duration)) if vm.route and not vm.error else text if vm.loading or vm.error else 'No route\nChoose a destination to begin.'
+            self.end_route_button.disabled = not bool(vm.route)
         if hasattr(self, "route_action"):
             self.route_action.disabled = vm.loading
-            self.route_action.text = "Finding route?" if vm.loading else ("Start navigation" if vm.preview else ("View navigation" if vm.session_id else "Preview driving route"))
-        if hasattr(self, "cloud_status"):
-            self.cloud_status.text = self.cloud_message if self.cloud else "Firebase is not configured; data stays on this device."
+            self.route_action.text = "Starting route..." if vm.loading else "Start route"
         if not hasattr(self, "map"):
             return
         if vm.location:
             point = vm.location.point
             named = self.name_point is not None and distance(point, self.name_point) <= 50
             location_text = self.location_name if named else ("Finding location name..." if self.name_busy else self.name_error or "Tap Use current location to find the place name")
-            self.origin_label.text = f"Current location: {location_text}\nAccuracy: {vm.location.accuracy:.0f} m"
+            self.origin_label.text = location_text
             self.origin_label.height = max(dp(64), self.origin_label.texture_size[1] + dp(12))
-            if self.follow:
-                self.map.center_on(point.latitude, point.longitude)
+        self.route_layer.points = vm.route_points
+        self.route_layer.fix = vm.location
+        self.route_layer.heading = self.device_heading
+        if not vm.destination and self.destination_marker:
+            self.map.remove_marker(self.destination_marker)
+            self.destination_marker = None
+        if self.screens.current != 'map':
+            return
+        if vm.route is not getattr(self, '_framed_route', None):
+            self._framed_route = vm.route
+            if vm.route:
+                self.fit_route()
+        if vm.location and self.follow:
+            center = (point.latitude, point.longitude)
+            if getattr(self, '_last_map_center', None) != center:
+                self.map.center_on(*center)
+                self._last_map_center = center
         if vm.destination:
             if self.destination_marker is None:
                 self.destination_marker = MapMarker(lat=vm.destination.latitude, lon=vm.destination.longitude)
@@ -606,11 +587,8 @@ class NavApp(HomeUI, App):
             if focused:
                 focused.focus = False
                 return True
-        if key == 27 and self.screens.current in ("places", "history", "settings"):
-            self.show("menu")
-            return True
-        if key == 27 and self.screens.current != "search":
-            self.show("search")
+        if key == 27 and getattr(self, 'page_history', []):
+            self.go_back()
             return True
         if key == 27 and platform == "android":
             # Android root Back backgrounds the task; avoid tearing down SDL's
