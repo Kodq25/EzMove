@@ -1,5 +1,6 @@
 """Optional Firebase REST sync using a user's anonymous ID token, never Admin credentials."""
 import time
+import threading
 from urllib.parse import urlencode
 
 from .models import Point
@@ -47,6 +48,7 @@ class FirebaseSync:
     def __init__(self, store, api_key, project_id, transport=request_json):
         if not api_key or not project_id:
             raise ValueError("Firebase api_key and project_id are required")
+        self.auth_lock = threading.RLock()
         self.store, self.api_key, self.project_id = store, api_key, project_id
         self.transport = transport
         self.token, self.expires = None, 0
@@ -55,6 +57,10 @@ class FirebaseSync:
         self.auth_key = "firebase_auth:" + project_id
 
     def authenticate(self):
+        with self.auth_lock:
+            self._authenticate()
+
+    def _authenticate(self):
         if self.token and time.monotonic() < self.expires:
             return
         auth = self.store.get(self.auth_key)

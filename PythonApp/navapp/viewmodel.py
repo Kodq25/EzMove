@@ -26,6 +26,8 @@ class MapViewModel:
         self.last_request = self.last_fix_write = -float("inf")
         self.last_reroute = None
         self.future = None
+        self.dynamic = False
+        self.dynamic_target = None
         self.preview = False
         self.preview_query = None
         self._restore()
@@ -90,7 +92,7 @@ class MapViewModel:
             destination, route = future.result()
             if preview and self.session_id:
                 raise ValueError("End current navigation before previewing another route")
-            session_id = None if preview else self.store.save_route(origin, destination, route, self.session_id, reroute)
+            session_id = None if preview or self.dynamic else self.store.save_route(origin, destination, route, self.session_id, reroute)
             self.preview, self.preview_query = preview, query
             self.route, self.destination, self.session_id = route, destination, session_id
             self.route_points, self.segment = route.points, 0
@@ -131,21 +133,21 @@ class MapViewModel:
         if self.closed:
             return
         self.location = fix
-        if self.route and self.session_id:
+        if self.route and (self.session_id or self.dynamic):
             off_route = self._progress(fix)
             stamp = self.clock()
             try:
-                if stamp - self.last_fix_write >= 5:
+                if not self.dynamic and stamp - self.last_fix_write >= 5:
                     self.store.record_fix(self.session_id, fix, self.remaining, self.eta, off_route)
                     self.last_fix_write = stamp
-                if (not self.loading and not off_route and fix.accuracy <= 30 and self.remaining <= 30
+                if (not self.dynamic and not self.loading and not off_route and fix.accuracy <= 30 and self.remaining <= 30
                         and distance(fix.point, self.route.points[-1]) <= 30):
                     self.end_navigation("completed")
                     return
                 if (off_route and self.store.get("auto_reroute", True) and not self.loading
                         and fix.accuracy <= 50 and stamp - self.last_request >= 20
                         and (self.last_reroute is None or distance(self.last_reroute, fix.point) >= 40)):
-                    self._request(fix.point, destination=self.destination, reroute=True)
+                    self._request(fix.point, destination=self.dynamic_target if self.dynamic and self.dynamic_target else self.destination, reroute=True)
             except Exception as error:
                 LOG.exception("Unable to persist navigation progress")
                 self.error = str(error)

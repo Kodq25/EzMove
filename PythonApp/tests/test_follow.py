@@ -1,0 +1,79 @@
+﻿import time
+import unittest
+from unittest.mock import Mock
+from concurrent.futures import Future
+from navapp.follow import FollowController
+from navapp.follow_client import FollowError
+from navapp.models import Point,Fix,Route
+from navapp.viewmodel import MapViewModel
+
+class FollowControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.now=1000;self.queue=[];self.vm=Mock();self.client=Mock()
+        self.vm.route=None;self.vm.loading=False;self.vm.dynamic=False
+        self.c=FollowController(self.client,self.vm,self.queue.append,lambda:None,clock=lambda:self.now)
+        self.addCleanup(self.cleanup)
+    def cleanup(self):
+        self.c.closed=True;self.c.worker.shutdown(wait=True)
+    def drain(self):
+        end=time.monotonic()+2
+        while self.c.busy and time.monotonic()<end:
+            if self.queue: self.queue.pop(0)()
+            else: time.sleep(.005)
+        self.assertFalse(self.c.busy)
+    def following(self):
+        self.c.role='follower';self.c.session='session';self.c.expires=2000
+        self.c.on_fix(Fix(Point(5,-1),accuracy=5));self.vm.dynamic=True
+    def response(self,lat=5.001):
+        self.client.call.return_value={'location':{'latitude':lat,'longitude':-1,'accuracy':5,'updated':self.now},'followers':[]}
+    def test_moves_throttled(self):
+        self.following();self.response();self.c.tick();self.drain()
+        self.vm.request_route.assert_called_once_with(Point(5,-1),Point(5.001,-1))
+        self.vm.route=object();self.now+=5;self.response(5.002)
+        self.c.tick();self.drain();self.assertEqual(self.vm.request_route.call_count,1)
+        self.now+=20;self.c.on_fix(Fix(Point(5.0002,-1),accuracy=5));self.response(5.002)
+        self.c.tick();self.drain()
+        self.vm.request_route.assert_called_with(Point(5.0002,-1),Point(5.002,-1))
+    def test_disconnect_clears_stale_target(self):
+        self.following();self.response();self.c.tick();self.drain()
+        self.vm.route=object();self.now+=21;self.client.call.side_effect=FollowError('Offline')
+        self.c.tick();self.drain();self.assertIsNone(self.c.target);self.vm.end_navigation.assert_called()
+    def test_stop(self):
+        self.following();self.c.target=Point(5,-1);self.client.call.return_value={}
+        self.c.stop();self.drain();self.assertIsNone(self.c.role);self.assertIsNone(self.c.target)
+        self.client.call.assert_called_with('DELETE','/sessions/session/membership')
+    def test_inaccurate_fix_not_shared(self):
+        self.c.role='host';self.c.session='session';self.c.expires=2000
+        self.c.on_fix(Fix(Point(5,-1),accuracy=100));self.client.call.return_value={}
+        self.c.tick();self.drain()
+        self.assertEqual(self.client.call.call_args_list[0].args,('DELETE','/sessions/session/location'))
+    def test_pause(self):
+        self.following();self.c.pause();self.c.tick();self.client.call.assert_not_called()
+    def test_revoke_during_poll_is_queued(self):
+        self.c.role='host';self.c.session='session';self.c.expires=2000;self.c.busy=True
+        self.c.revoke('follower')
+        self.assertEqual(self.c.pending_revoke,'follower')
+        self.c.busy=False;self.client.call.return_value={'key':'replacement'}
+        self.c.tick();self.drain()
+        self.client.call.assert_called_with('DELETE','/sessions/session/followers/follower')
+        self.assertEqual(self.c.key,'replacement')
+
+    def test_stop_during_creation(self):
+        import threading
+        started=threading.Event();release=threading.Event()
+        def call(method,path,body=None):
+            if method=='POST':
+                started.set();release.wait(2);return {'id':'new','key':'secret','expires_at':2000}
+            return {}
+        self.client.call.side_effect=call
+        self.c.generate();self.assertTrue(started.wait(1));self.c.stop();release.set();self.drain()
+        self.assertIsNone(self.c.role);self.client.call.assert_called_with('DELETE','/sessions/new')
+
+class DynamicRouteTests(unittest.TestCase):
+    def test_dynamic_route_not_persisted(self):
+        store=Mock();store.device={};vm=MapViewModel(store,Mock(),Mock(),lambda fn:fn());self.addCleanup(vm.close)
+        vm.dynamic=True;future=Future();future.set_result((Point(5.001,-1),Route((Point(5,-1),Point(5.001,-1)),100,20)))
+        vm._complete(0,Point(5,-1),None,False,future)
+        self.assertIsNotNone(vm.route);store.save_route.assert_not_called()
+        vm.update_location(Fix(Point(5,-1),accuracy=5))
+        store.record_fix.assert_not_called();store.record_query.assert_not_called()

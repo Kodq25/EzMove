@@ -37,6 +37,20 @@ class SmokeApp(NavApp):
         if self.vm.loading and self.attempts < 100:
             return
         try:
+            from types import SimpleNamespace
+            from navapp.ui.follow import show_follow
+            original_follow = self.follow_session
+            try:
+                for role in (None, 'host', 'follower'):
+                    self.follow_session = SimpleNamespace(role=role, status='Connected', key='a'*22,
+                        followers=[{'id':'test-follower','connected':True}], expires=2000000000,
+                        generate=lambda *_:None, join=lambda *_:None, stop=lambda:None, revoke=lambda *_:None)
+                    popup=show_follow(self)
+                    texts=[getattr(widget,'text','') for widget in popup.walk()]
+                    assert ('Stop Sharing' if role=='host' else 'Stop Following' if role=='follower' else 'Generate Key') in texts
+                    popup.dismiss()
+            finally:
+                self.follow_session=original_follow
             assert self.vm.route is not None, self.status.text
             from navapp.ui.typography import FONT
             assert self.destination_input.font_name == FONT

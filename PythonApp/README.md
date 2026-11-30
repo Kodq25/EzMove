@@ -240,3 +240,10 @@ No physical Android device is connected to this workspace.
 - [Firestore REST and authentication](https://firebase.google.com/docs/firestore/use-rest-api)
 - [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/)
 - [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/)
+
+## Follow Me
+
+The Route screen has **Center** for map centering and **Follow Me** for explicit
+location sharing. Configure `follow_api_url` with a reachable HTTPS backend and
+use the existing Firebase project. See [setup, privacy and test status](../API/FOLLOW_ME.md).
+Without that configuration, the app shows a setup message and shares no location.

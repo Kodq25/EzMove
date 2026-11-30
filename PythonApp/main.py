@@ -47,6 +47,7 @@ class RouteLayer(MapLayer):
     points = ()
     fix = None
     heading = None
+    target = None
 
     def reposition(self):
         self.canvas.clear()
@@ -71,6 +72,16 @@ class RouteLayer(MapLayer):
                     angle = radians(direction)
                     tip_x, tip_y = x + sin(angle) * dp(23), y + cos(angle) * dp(23)
                     Line(points=[x, y, tip_x, tip_y], width=dp(2))
+
+        if self.target:
+            x,y=self.parent.get_window_xy_from(self.target.latitude,self.target.longitude,self.parent.zoom)
+            with self.canvas:
+                Color(1,1,1,1)
+                Ellipse(pos=(x-dp(11),y-dp(11)),size=(dp(22),dp(22)))
+                Color(.05,.65,.35,1)
+                Ellipse(pos=(x-dp(8),y-dp(8)),size=(dp(16),dp(16)))
+                Color(1,1,1,1)
+                Line(circle=(x,y,dp(3)),width=dp(1.2))
 
 
 class NavigationMap(MapView):
@@ -115,6 +126,13 @@ class NavApp(HomeUI, App):
         self.cloud = FirebaseSync(self.store, firebase["api_key"], firebase["project_id"]) if all(
             firebase.get(key) for key in ("api_key", "project_id")) else None
 
+        self.follow_session = None
+        follow_url = self.config_data.get('follow_api_url', '')
+        if follow_url and self.cloud:
+            from navapp.follow import FollowController
+            from navapp.follow_client import FollowClient
+            self.follow_session = FollowController(FollowClient(follow_url,self.cloud), self.vm,
+                                                   self.dispatch_ui, self.refresh_follow, store=self.store)
         theme.select(self.store.get("theme", "system"))
         Window.softinput_mode = "below_target"
         root = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(6))
@@ -184,8 +202,12 @@ class NavApp(HomeUI, App):
         map_area = FloatLayout()
         self.oriented_map.pos_hint = {'x':0,'y':0}
         map_area.add_widget(self.oriented_map)
-        controls = BoxLayout(size_hint=(1,None),height=dp(48),padding=[dp(12),0],spacing=dp(72),pos_hint={'x':0,'y':.025})
-        controls.add_widget(button('Follow me',self.recenter))
+        controls = BoxLayout(size_hint=(1,None),height=dp(48),padding=[dp(12),0],spacing=dp(8),pos_hint={'x':0,'y':.025})
+        from navapp.ui.follow import CenterButton, show_follow
+        center = CenterButton()
+        center.bind(on_release=lambda *_: self.recenter())
+        controls.add_widget(center)
+        controls.add_widget(button('Follow Me', lambda: show_follow(self),font_size='12sp'))
         north = NeutralAction(text='North up',size_hint_y=None,height=dp(48),bold=True)
         north.bind(on_release=lambda *_:self.north_up())
         controls.add_widget(north)
@@ -198,6 +220,9 @@ class NavApp(HomeUI, App):
         box.add_widget(attribution)
         panel = BoxLayout(orientation='vertical',size_hint_y=None,padding=dp(16),spacing=dp(8))
         panel.bind(minimum_height=panel.setter('height'))
+        self.follow_status = label('', 0)
+        self.follow_status.font_size = '11sp'
+        panel.add_widget(self.follow_status)
         self.route_summary = label('No route\nChoose a destination to begin.',48)
         self.route_summary.font_size = '13sp'
         panel.add_widget(self.route_summary)
@@ -205,6 +230,8 @@ class NavApp(HomeUI, App):
         self.map_primary = button('Start navigation',self.route_primary)
         self.route_actions = actions
         self.end_route_button = NeutralAction(text='\u00d7  End route',outlined=True,size_hint_y=None,height=dp(44))
+        self.end_route_button.edge_color.rgba = (0.90, 0.20, 0.25, 0.85)
+        self.end_route_button.edge.width = dp(1.2)
         self.end_route_button.bind(on_release=lambda *_:self.end_navigation())
         actions.add_widget(self.end_route_button)
         panel.add_widget(actions)
@@ -290,6 +317,8 @@ class NavApp(HomeUI, App):
         self.show("search")
 
     def search(self):
+        if self.follow_session and self.follow_session.role == 'follower':
+            self.follow_session.stop()
         self.message = ""
         self.destination_input.focus = False
         selection = getattr(self, "destination_selection", None)
@@ -331,6 +360,7 @@ class NavApp(HomeUI, App):
 
     def on_fix(self, fix):
         self.message = ""
+        if self.follow_session: self.follow_session.on_fix(fix)
         self.vm.update_location(fix)
         if self.name_requested:
             self.resolve_location_name()
@@ -394,7 +424,18 @@ class NavApp(HomeUI, App):
         self.follow = True
         self.refresh()
 
+    def refresh_follow(self):
+        session=self.follow_session
+        if not session: return
+        self.follow_status.text=session.status
+        self.follow_status.height=dp(28) if session.role or session.pending_stop or session.busy else 0
+        self.route_layer.target=session.target
+        self.refresh()
+        if hasattr(self,'follow_dialog_refresh'): self.follow_dialog_refresh()
+
     def end_navigation(self):
+        if self.follow_session and self.follow_session.role == 'follower':
+            self.follow_session.stop()
         try:
             self.vm.end_navigation()
             self.set_message("Navigation ended")
@@ -430,7 +471,7 @@ class NavApp(HomeUI, App):
         if hasattr(self, 'progress'):
             self.progress.value = max(0,min(100,100*(1-vm.remaining/vm.route.distance))) if vm.route and vm.route.distance and not vm.preview else 0
         if hasattr(self, "map_status"):
-            self.map_status.text = 'Route unavailable' if vm.error else 'Finding route' if vm.loading else 'Ready to navigate' if vm.preview else 'Navigating' if vm.session_id else 'Choose a destination'
+            self.map_status.text = 'Route unavailable' if vm.error else 'Finding route' if vm.loading else 'Ready to navigate' if vm.preview else 'Navigating' if vm.session_id or (vm.dynamic and vm.route) else 'Choose a destination'
             self.route_summary.text = (text + '\nTotal: ' + self.format_distance(vm.route.distance) + ' | ' + self.format_duration(vm.route.duration)) if vm.route and not vm.error else text if vm.loading or vm.error else 'No route\nChoose a destination to begin.'
             self.end_route_button.disabled = not bool(vm.route)
         if hasattr(self, "route_action"):
@@ -447,7 +488,7 @@ class NavApp(HomeUI, App):
         self.route_layer.points = vm.route_points
         self.route_layer.fix = vm.location
         self.route_layer.heading = self.device_heading
-        if not vm.destination and self.destination_marker:
+        if (not vm.destination or vm.dynamic) and self.destination_marker:
             self.map.remove_marker(self.destination_marker)
             self.destination_marker = None
         if self.screens.current != 'map':
@@ -461,7 +502,7 @@ class NavApp(HomeUI, App):
             if getattr(self, '_last_map_center', None) != center:
                 self.map.center_on(*center)
                 self._last_map_center = center
-        if vm.destination:
+        if vm.destination and not vm.dynamic:
             if self.destination_marker is None:
                 self.destination_marker = MapMarker(lat=vm.destination.latitude, lon=vm.destination.longitude)
                 self.map.add_marker(self.destination_marker)
@@ -549,17 +590,21 @@ class NavApp(HomeUI, App):
         self.android_back.start()
         self.compass.start()
         self.gps.start()
+        if self.follow_session:
+            self.follow_event = Clock.schedule_interval(self.follow_session.tick, 5)
         self.sync_event = Clock.schedule_interval(self.sync_cloud, 15)
         self.sync_cloud()
 
     def on_pause(self):
         self.paused = True
+        if self.follow_session: self.follow_session.pause()
         self.compass.stop()
         self.gps.stop()
         return True
 
     def on_resume(self):
         self.paused = False
+        if self.follow_session: self.follow_session.resume()
         theme.select(self.store.get("theme", "system"))
         self.compass.start()
         self.update_android_insets()
@@ -567,6 +612,8 @@ class NavApp(HomeUI, App):
         self.sync_cloud()
 
     def on_stop(self):
+        if self.follow_session: self.follow_session.close()
+        if hasattr(self, "follow_event"): self.follow_event.cancel()
         self.stopping = True
         self.android_back.stop()
         self.compass.stop()

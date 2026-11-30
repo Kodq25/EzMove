@@ -4,5 +4,6 @@
   "firebase": {
     "api_key": "",
     "project_id": ""
-  }
+  },
+  "follow_api_url": ""
 }

@@ -1,0 +1,4 @@
+# API runtime files
+.venv/
+*.log
+__pycache__/

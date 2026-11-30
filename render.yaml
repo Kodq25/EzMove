@@ -1,0 +1,19 @@
+﻿# Free pilot: sessions are temporary and disappear on service restarts.
+services:
+  - type: web
+    name: ezmove-api
+    runtime: python
+    plan: free
+    autoDeploy: false
+    buildCommand: pip install -r API/requirements.lock.txt
+    startCommand: python -m uvicorn API.app:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log --no-proxy-headers
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: NAVAPI_KEY
+        generateValue: true
+      - key: NAVAPI_FIREBASE_PROJECT
+        sync: false
+      - key: NAVAPI_SHARING_DB
+        value: /tmp/sharing.db
