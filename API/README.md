@@ -106,9 +106,10 @@ API. See [Firebase Follow Me setup](../PythonApp/FIREBASE_FOLLOW.md).
 
 ### Destination links for the web viewer
 
-Follow links are created and verified by Firebase Cloud Functions. The static
-Vercel viewer reads and writes permitted live participant data through Firebase
-Realtime Database after PIN verification. Configure the Firebase web app in
+Follow links are created and verified by Firebase Cloud Functions. The host
+shares a four-digit code, which the static Vercel viewer uses to find the active
+session. The viewer reads and writes permitted participant data through Firebase
+Realtime Database after code verification. Configure the Firebase web app in
 `web-app/firebase-config.js`; see the Firebase setup guide.
 
 ## Circle safety, SOS, and sponsored pins

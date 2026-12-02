@@ -1,6 +1,7 @@
 const config = window.EZMOVE_FIREBASE_CONFIG;
 const pathParts = location.pathname.split('/').filter(Boolean);
-const sessionId = decodeURIComponent((pathParts.length > 1 ? pathParts.at(-1) : '') || new URLSearchParams(location.search).get('session') || '');
+const requestedSessionId = decodeURIComponent((pathParts.length > 1 ? pathParts.at(-1) : '') || new URLSearchParams(location.search).get('session') || '');
+let sessionId = '';
 const pinForm = document.querySelector('#pin-form');
 const pinError = document.querySelector('#pin-error');
 const joinCard = document.querySelector('#join-card');
@@ -64,8 +65,8 @@ async function callFunction(name, data) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const code = body.error?.status;
-    if (code === 'PERMISSION_DENIED') throw new Error('Invalid PIN.');
-    if (code === 'NOT_FOUND') throw new Error('This session expired or was not found.');
+    if (code === 'PERMISSION_DENIED') throw new Error('Invalid code.');
+    if (code === 'NOT_FOUND') throw new Error('That code is invalid or has expired. Check it and try again.');
     if (code === 'RESOURCE_EXHAUSTED') throw new Error(body.error?.message || 'Too many attempts. Ask the host to create a new link.');
     throw new Error(body.error?.message || 'Unable to join right now. Please try again.');
   }
@@ -90,8 +91,8 @@ function markerIcon(kind) { return L.divIcon({ className: '', html: `<div class=
 pinForm.addEventListener('submit', async event => {
   event.preventDefault(); pinError.textContent = '';
   const pin = document.querySelector('#pin').value;
-  if (!/^[0-9]{4}$/.test(pin) || !/^[a-f0-9]{36}$/.test(sessionId)) {
-    pinError.textContent = 'Check the link and enter a 4-digit PIN.'; return;
+  if (!/^[0-9]{4}$/.test(pin) || (requestedSessionId && !/^[a-f0-9]{36}$/.test(requestedSessionId))) {
+    pinError.textContent = 'Enter the 4-digit sharing code.'; return;
   }
   if (!firebaseReady()) {
     pinError.textContent = 'The Firebase web app is not configured yet. Ask the site owner to add its Firebase web config.'; return;
@@ -99,7 +100,10 @@ pinForm.addEventListener('submit', async event => {
   pinError.textContent = 'Connecting to EzMove…';
   try {
     authState = await authenticate();
-    const state = await callFunction('verifyFollowLink', { session_id: sessionId, pin });
+    const state = await callFunction('verifyFollowLink', {
+      ...(requestedSessionId ? { session_id: requestedSessionId } : {}), pin,
+    });
+    sessionId = state.session_id;
     destination = state.destination;
     participantId = authState.uid;
     joinCard.hidden = true; mapScreen.hidden = false;

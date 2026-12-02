@@ -6,8 +6,8 @@ Follow viewer, customer API portal, and PIN-gated administrator portal.
 ## Deploying the web viewer
 
 The repository-root `vercel.json` deploys the static viewer from `web-app` as
-the public `web` service. The service rewrites `/join/<session_id>` to
-`join.html`, `/circle/<circle_id>` to the circle join page, `/api-portal/` to the
+the public `web` service. The service rewrites `/join` (and older
+`/join/<session_id>` URLs) to `join.html`, `/circle/<circle_id>` to the circle join page, `/api-portal/` to the
 customer key dashboard, and `/admin` to the admin portal. Follow Me uses
 Firebase directly; Circles and the API portals still use the FastAPI service.
 

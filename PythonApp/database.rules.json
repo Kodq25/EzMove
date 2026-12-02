@@ -35,10 +35,6 @@
             ".read": false,
             ".write": false
           },
-          "attempts": {
-            ".read": false,
-            ".write": false
-          },
           "meta": {
             ".read": "auth != null && data.child('expires').val() > now && (root.child('followV1/links').child($sid).child('hostUid').val() == auth.uid || root.child('followV1/links').child($sid).child('members').child(auth.uid).exists())",
             ".write": false
@@ -75,6 +71,12 @@
       },
       "linkCreateLimits": {
         "$uid": { ".read": false, ".write": false }
+      },
+      "linkPins": {
+        "$pin": { ".read": false, ".write": false }
+      },
+      "pinAttemptLimits": {
+        "$key": { ".read": false, ".write": false }
       },
       "sessions": {
         "$sid": {

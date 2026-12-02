@@ -161,8 +161,8 @@ Firebase project. For a new checkout/project:
 4. Rebuild the APK to include the configuration. Settings no longer exposes cloud
    sharing controls. Existing sync preferences are preserved; new installations
    default to Firestore sync disabled. Configuration alone does not enable
-   Firestore uploads. Follow Me has separate, explicit Generate Key/Join actions
-   and does not depend on the Firestore sync preference.
+   Firestore uploads. Follow Me uses a separate, explicit Generate 4-digit Code
+   action and does not depend on the Firestore sync preference.
 
 The REST client uses Firebase ID tokens and refresh tokens, so Firestore security
 rules apply. Tokens are stored in app-private SQLite; Android backup is disabled.
