@@ -113,7 +113,8 @@ class Cache:
 
 
 def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, sharing_store=None,
-               identity_verifier=None, api_store=None, admin_api_key=None):
+               identity_verifier=None, api_store=None, admin_api_key=None, circle_store=None,
+               sms_client=None):
     key = api_key if api_key is not None else os.environ.get('NAVAPI_KEY', '')
     admin_key = admin_api_key if admin_api_key is not None else os.environ.get('ADMIN_API_KEY', '')
     @asynccontextmanager
@@ -131,10 +132,21 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
         if api_store is None:
             api_path.parent.mkdir(parents=True,exist_ok=True)
         app.state.api_store=api_store or APIStore(api_path)
+        from .circle_store import CircleStore
+        circle_path=Path(os.environ.get('NAVAPI_CIRCLES_DB', str(api_path)))
+        if circle_store is None:
+            circle_path.parent.mkdir(parents=True,exist_ok=True)
+        app.state.circle_store=circle_store or CircleStore(circle_path)
+        from .circles import CircleHub, CircleService
+        from .mnotify import MNotifyClient
+        hub=CircleHub()
+        app.state.circle_service=CircleService(app.state.circle_store, sms_client or MNotifyClient(), hub)
         async def cleanup():
             while True:
                 await asyncio.to_thread(app.state.sharing.cleanup)
                 await asyncio.to_thread(app.state.api_store.cleanup)
+                await asyncio.to_thread(app.state.circle_store.cleanup)
+                await asyncio.to_thread(app.state.circle_service.check_stalled)
                 await asyncio.sleep(10)
         task=asyncio.create_task(cleanup())
         try:
@@ -145,6 +157,7 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
             except asyncio.CancelledError: pass
             if sharing_store is None: app.state.sharing.close()
             if api_store is None: app.state.api_store.close()
+            if circle_store is None: app.state.circle_store.close()
 
     app = FastAPI(title='EzMove Navigation API', version='0.1.0', lifespan=lifespan,
                   description='Driving routes and place lookup. Coordinates use WGS84. No live traffic estimates.')
@@ -154,12 +167,12 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
         origins.append(vercel_origin)
     if origins:
         app.add_middleware(CORSMiddleware,allow_origins=origins,allow_methods=['GET','POST','PUT','DELETE'],
-                           allow_headers=['Authorization','Content-Type','X-API-Key','X-Admin-API-Key'],allow_credentials=False)
+                           allow_headers=['Authorization','Content-Type','X-API-Key','X-Admin-API-Key','X-Device-ID'],allow_credentials=False)
     @app.middleware('http')
     async def private_sharing(request, call_next):
         started=time.perf_counter()
         response=await call_next(request)
-        if request.url.path.startswith(('/v1/follow','/v1/api/','/v1/admin/')):
+        if request.url.path.startswith(('/v1/follow','/v1/api/','/v1/admin/','/v1/circles','/v1/pins')):
             response.headers['Cache-Control']='no-store, private'
         context=getattr(request.state,'api_context',None)
         if context and not context.get('is_legacy') and request.url.path.startswith(('/v1/routes','/v1/geocode','/v1/reverse','/v1/api/')):
@@ -319,6 +332,8 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
 
     from .sharing import sharing_router
     app.include_router(sharing_router(lambda: app.state.sharing, identity_verifier))
+    from .circles import circle_router
+    app.include_router(circle_router(lambda: app.state.circle_service))
     return app
 
 

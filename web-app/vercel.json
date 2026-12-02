@@ -4,6 +4,7 @@
   ],
   "rewrites": [
     { "source": "/admin", "destination": "/admin.html" },
+    { "source": "/circle/:circleId", "destination": "/circle.html" },
     { "source": "/api-portal/", "destination": "/portal/index.html" },
     { "source": "/api-portal/:path*", "destination": "/portal/:path*" },
     { "source": "/join", "destination": "/join.html" },

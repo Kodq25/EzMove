@@ -134,6 +134,48 @@ participants. Like the existing SQLite sharing store, link sessions on the
 provided Free Render setup use temporary storage and disappear on service
 restarts.
 
+## Circle safety, SOS, and sponsored pins
+
+The no-login circle endpoints use random circle IDs plus a 4-digit PIN to join.
+The app automatically adds the creator as a member. Location updates are sent
+only after a member starts a trip check-in; an SOS sends the current fix only
+after the user confirms it. Phone numbers are kept only when that member checks
+the SMS consent option, and member-list responses mask all but the last four
+digits. Circle records, including trip and SOS location data, are removed after
+the circle's configured expiry.
+
+The API includes:
+
+- `POST /v1/circles/create`, `POST /v1/circles/join`, and `GET /v1/circles/{id}/members`
+- `POST /v1/circles/{id}/trip/start`, `/trip/location`, `/trip/cancel`, and `GET /trips`
+- `POST /v1/circles/{id}/sos`, `GET /sos/active`, and `POST /sos/{sos_id}/ack`
+- WebSocket `/v1/circles/ws/{id}` for circle alerts
+- `POST /v1/pins/claim`, `/v1/pins/{id}/manage`, `GET /v1/pins/nearby`, and `/impression`
+
+Configure these Render environment variables for SMS and links:
+
+- `MNOTIFY_API_KEY`: enabled MNotify BMS API key. Without it, in-app alerts still work but SMS attempts are logged as failed.
+- `MNOTIFY_SENDER_ID`: approved sender ID, up to 11 characters.
+- `MNOTIFY_BASE_URL`: defaults to `https://api.mnotify.com/api`.
+- `MNOTIFY_INTL_TEMPLATE_ID`: optional approved international template with a message placeholder. International destinations cannot use Quick SMS without this template.
+- `APP_LINK_DOMAIN`: public app-link base used in circle and business-pin responses.
+
+Quick SMS attempts are sent separately for each opted-in recipient, logged with
+the returned campaign ID, and limited to 10 per circle/minute and 100 per
+circle/day. SOS SMS is also limited to five events per device/minute. The API
+does not send to members who did not opt in. SMS is a backup alert channel and
+may be delayed or rejected by the carrier; the app also sends circle events over
+WebSocket. Configure an approved MNotify international template for non-Ghana
+numbers; the Quick endpoint drops international destinations. See the
+[MNotify BMS SMS documentation](https://readthedocs.mnotify.com/) for current
+request fields, country restrictions, and delivery reports.
+
+Sponsored-route requests pass a compact route geometry as
+`lat,lon;lat,lon;...` in `route_polyline`. Nearby pins are sorted by distance to
+the route and capped at 25. The Android app shows an amber star/banner, logs an
+impression, and routes through the selected business before returning to the
+original destination.
+
 For Render deployment, see [Render setup](RENDER.md) and the repository-root
 `render.yaml`. The provided Blueprint uses the Free plan with temporary session
 storage. The deployed service is separate from the Android app and its Firebase

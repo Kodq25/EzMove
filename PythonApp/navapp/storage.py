@@ -21,6 +21,10 @@ class Store:
                 path TEXT PRIMARY KEY, body TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
                 synced INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS history (key TEXT PRIMARY KEY, query TEXT NOT NULL, ts TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS circle_outbox (
+                id TEXT PRIMARY KEY, kind TEXT NOT NULL, circle_id TEXT NOT NULL,
+                body TEXT NOT NULL, dedupe_key TEXT UNIQUE, created_at REAL NOT NULL,
+                expires_at REAL, attempts INTEGER NOT NULL DEFAULT 0);
         """)
         if not self.get("device_id"):
             identifier = uuid4().hex
@@ -156,6 +160,49 @@ class Store:
                 row = self.db.execute("SELECT synced FROM documents WHERE path=?", (path,)).fetchone()
                 if row is None or row[0]:
                     self._put(path, place, synced=1)
+
+    def circle_memberships(self):
+        return self.get("circle_memberships", [])
+
+    def save_circle_membership(self, circle):
+        with self.lock, self.db:
+            circles = self.circle_memberships()
+            circles = [item for item in circles if item.get('circle_id') != circle.get('circle_id')]
+            circles.insert(0, circle)
+            self._set('circle_memberships', circles[:20])
+
+    def queue_circle_action(self, kind, circle_id, body, dedupe_key=None, expires_at=None):
+        import time
+        identifier = uuid4().hex
+        with self.lock, self.db:
+            if dedupe_key:
+                self.db.execute('''INSERT INTO circle_outbox
+                    (id,kind,circle_id,body,dedupe_key,created_at,expires_at,attempts)
+                    VALUES (?,?,?,?,?,?,?,0) ON CONFLICT(dedupe_key) DO UPDATE SET
+                    body=excluded.body,created_at=excluded.created_at,expires_at=excluded.expires_at,attempts=0''',
+                    (identifier, kind, circle_id, json.dumps(body, allow_nan=False), dedupe_key,
+                     time.time(), expires_at))
+            else:
+                self.db.execute('INSERT INTO circle_outbox VALUES (?,?,?,?,?,?,?,0)',
+                    (identifier, kind, circle_id, json.dumps(body, allow_nan=False), None,
+                     time.time(), expires_at))
+            self.db.execute('DELETE FROM circle_outbox WHERE id IN (SELECT id FROM circle_outbox ORDER BY created_at DESC LIMIT -1 OFFSET 100)')
+        return identifier
+
+    def pending_circle_actions(self, limit=50):
+        import time
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM circle_outbox WHERE expires_at IS NOT NULL AND expires_at<=?', (time.time(),))
+            return [(row[0], row[1], row[2], json.loads(row[3]), row[4]) for row in self.db.execute(
+                'SELECT id,kind,circle_id,body,expires_at FROM circle_outbox ORDER BY created_at LIMIT ?', (limit,))]
+
+    def retry_circle_action(self, identifier):
+        with self.lock, self.db:
+            self.db.execute('UPDATE circle_outbox SET attempts=attempts+1 WHERE id=?', (identifier,))
+
+    def acknowledge_circle_action(self, identifier):
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM circle_outbox WHERE id=?', (identifier,))
 
     def pending(self, limit=100):
         with self.lock:

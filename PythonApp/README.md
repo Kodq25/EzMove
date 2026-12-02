@@ -260,3 +260,22 @@ security](FIREBASE_FOLLOW.md). Firestore saved-place sync is separate.
 Render remains available for the standalone API and as an explicitly selected
 legacy backend (`follow_backend: "render"` plus `follow_api_url`). The Firebase
 sharing flow never contacts Render or waits for it to wake.
+
+## Circle safety and sponsored pins
+
+Set `circles_api_url` in the private `config.json` to the HTTPS FastAPI origin
+to enable the **Circle** map control. A member must explicitly start trip
+check-in before the app sends location updates. The Circle panel lets members
+create or join a circle, opt in to SMS, review members and active trips, send a
+confirmed SOS, acknowledge an alert, and claim/manage business pins. SOS also
+includes a prompt to contact local emergency services for immediate danger;
+SMS may be delayed.
+
+The app keeps pending SOS messages on-device for up to five minutes when it is
+offline and retries after reconnecting. It tells the user when the SOS is queued
+or when the queue expires; queued does not mean contacts were notified. Sponsored
+pins are checked during active navigation and can add a stop before the route's
+original destination. `buildozer.spec` includes `websocket-client` for live
+circle alerts. Configure the server's MNotify variables in the Render dashboard;
+the API key is never included in the APK. SMS works only for opted-in numbers,
+and non-Ghana numbers require an approved MNotify international template.

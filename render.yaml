@@ -25,3 +25,13 @@ services:
         sync: false
       - key: NAVAPI_CORS_ORIGINS
         sync: false
+      - key: MNOTIFY_API_KEY
+        sync: false
+      - key: MNOTIFY_SENDER_ID
+        sync: false
+      - key: MNOTIFY_BASE_URL
+        value: https://api.mnotify.com/api
+      - key: MNOTIFY_INTL_TEMPLATE_ID
+        sync: false
+      - key: APP_LINK_DOMAIN
+        sync: false

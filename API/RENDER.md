@@ -45,6 +45,15 @@ are deliberately not trusted: the source-IP rate limit can be shared among
 clients behind Render's proxy. Identity-specific limits still apply. Configure
 trusted proxy handling and edge/body-size limits before a larger public rollout.
 
+For Circle safety, set `APP_LINK_DOMAIN` to the public Vercel HTTPS origin,
+such as `https://your-site.vercel.app`. Circle share links then open
+`/circle/<circle-id>` on that site. Configure MNotify's `MNOTIFY_API_KEY` and
+approved `MNOTIFY_SENDER_ID` in Render to send opt-in SMS; numbers outside
+Ghana also need an approved `MNOTIFY_INTL_TEMPLATE_ID`. Without those settings,
+in-app alerts still work but SMS is not delivered. Circle, trip, sponsored-pin,
+and SMS audit records use SQLite; the Free Blueprint's temporary database is
+lost when the service restarts.
+
 ## Free service caveat
 
 The Blueprint already uses `/tmp/sharing.db` without a disk. Active sessions and rate-limit records

@@ -48,6 +48,7 @@ class RouteLayer(MapLayer):
     fix = None
     heading = None
     target = None
+    sponsored_pin = None
 
     def reposition(self):
         self.canvas.clear()
@@ -82,6 +83,15 @@ class RouteLayer(MapLayer):
                 Ellipse(pos=(x-dp(8),y-dp(8)),size=(dp(16),dp(16)))
                 Color(1,1,1,1)
                 Line(circle=(x,y,dp(3)),width=dp(1.2))
+        if self.sponsored_pin:
+            x,y=self.parent.get_window_xy_from(self.sponsored_pin.latitude,self.sponsored_pin.longitude,self.parent.zoom)
+            with self.canvas:
+                Color(1,.55,.05,1)
+                Ellipse(pos=(x-dp(10),y-dp(10)),size=(dp(20),dp(20)))
+                Color(1,1,1,1)
+                Line(points=[x,y+dp(6),x+dp(2),y+dp(1),x+dp(7),y+dp(1),x+dp(3),y-dp(2),
+                             x+dp(5),y-dp(7),x,y-dp(4),x-dp(5),y-dp(7),x-dp(3),y-dp(2),
+                             x-dp(7),y+dp(1),x-dp(2),y+dp(1),x,y+dp(6)],width=dp(1.2))
 
 
 class NavigationMap(MapView):
@@ -118,6 +128,15 @@ class NavApp(HomeUI, App):
         self.router = RoutingService(self.store.get("routing_url", self.config_data.get("routing_url", "https://router.project-osrm.org")))
         self.geocoder = Geocoder(self.store, self.store.get("geocoding_url", self.config_data.get("geocoding_url", "https://nominatim.openstreetmap.org")))
         self.vm = MapViewModel(self.store, self.router, self.geocoder, self.dispatch_ui, self.refresh)
+        from navapp.circle import CircleManager
+        circles_url = self.config_data.get('circles_api_url') or self.config_data.get('follow_api_url')
+        self.circle_manager = CircleManager(self.store,self.dispatch_ui,circles_url,
+            self.store.get('device_id'),changed=self.circle_changed) if circles_url else None
+        if self.circle_manager and self.circle_manager.active_circle_id:
+            try:self.circle_manager.select_circle(self.circle_manager.active_circle_id)
+            except Exception:pass
+        self._circle_sos_shown=set()
+        self._shown_sponsored_pins=set()
         self.gps = AndroidGPS(self.dispatch_ui, self.on_fix, self.set_message)
         self.compass = Compass(self.dispatch_ui, self.on_heading)
         self.android_back = AndroidBack(self.dispatch_ui, lambda: self.on_keyboard(Window, 27))
@@ -219,10 +238,17 @@ class NavApp(HomeUI, App):
         center.bind(on_release=lambda *_: self.recenter())
         controls.add_widget(center)
         controls.add_widget(button('Follow Me', lambda: show_follow(self),font_size='12sp'))
+        controls.add_widget(button('Circle',self.open_circle,font_size='12sp'))
         north = NeutralAction(text='North up',size_hint_y=None,height=dp(48),bold=True)
         north.bind(on_release=lambda *_:self.north_up())
         controls.add_widget(north)
         map_area.add_widget(controls)
+        self.sponsored_banner=button('★ Sponsored stop nearby',self.use_sponsored_pin,
+            font_size='12sp',size_hint=(.94,None),height=dp(40),pos_hint={'center_x':.5,'top':.97})
+        self.sponsored_banner.tint.rgba=(.88,.48,.04,1)
+        self.sponsored_banner.opacity=0
+        self.sponsored_banner.disabled=True
+        map_area.add_widget(self.sponsored_banner)
         box.add_widget(map_area)
         self.map_box = map_area
         attribution = label('\u00a9 OpenStreetMap contributors \u00b7 Routing: OSRM',22)
@@ -373,8 +399,51 @@ class NavApp(HomeUI, App):
         self.message = ""
         if self.follow_session: self.follow_session.on_fix(fix)
         self.vm.update_location(fix)
+        if self.circle_manager:
+            route=self.vm.route.points if self.vm.session_id and self.vm.route and not self.vm.dynamic else None
+            self.circle_manager.on_location(fix,self.vm.last_off_route,route)
         if self.name_requested:
             self.resolve_location_name()
+
+    def open_circle(self):
+        if not self.circle_manager:
+            self.set_message('Set circles_api_url in the private app config to connect circle safety.')
+            return
+        from navapp.ui.circle import show_circle
+        show_circle(self)
+
+    def circle_changed(self,event=None):
+        if event:
+            kind=event.get('type')
+            if kind=='sos' and event.get('device_id')!=getattr(self,'store',None).get('device_id'):
+                identifier=event.get('id')
+                if identifier and identifier not in self._circle_sos_shown:
+                    self._circle_sos_shown.add(identifier)
+                    from navapp.ui.circle import show_sos_received
+                    show_sos_received(self,event)
+                self.message=f"Circle SOS from {event.get('device_name','a member')}"
+            elif kind=='trip_arrived':
+                self.message=f"{event.get('device_name','A circle member')} arrived at {event.get('destination_label','their destination')}."
+            elif kind=='trip_stalled':
+                self.message=f"{event.get('device_name','A circle member')} has been stationary for 20 minutes."
+            elif kind=='off_route':
+                self.message=f"{event.get('device_name','A circle member')} may be off route."
+            elif kind=='sos_acknowledged':
+                self.message='A circle member acknowledged the SOS.'
+            elif kind=='sos_delivery_failed':
+                self.message=event.get('message','An offline SOS could not be sent.')
+        if hasattr(self,'status') and not self.stopping:
+            self.refresh()
+
+    def use_sponsored_pin(self):
+        manager=self.circle_manager
+        if not manager or not manager.pins or not self.vm.route or not self.vm.destination or not self.vm.location:
+            return
+        pin=manager.pins[0]
+        from navapp.models import Point
+        manager.record_impression(pin['pin_id'],detoured=True)
+        self.vm.request_route_via(self.vm.location.point,Point(pin['latitude'],pin['longitude']),self.vm.destination)
+        self.set_message('Adding sponsored stop to route…')
 
     def resolve_location_name(self):
         if self.name_busy or not self.vm.location or self.stopping:
@@ -450,6 +519,8 @@ class NavApp(HomeUI, App):
         elif self.follow_session and self.follow_session.link_session:
             self.follow_session.stop_link()
         try:
+            if self.circle_manager and self.circle_manager.active_trip:
+                self.circle_manager.cancel_trip()
             self.vm.end_navigation()
             self.set_message("Navigation ended")
         except Exception as error:
@@ -501,6 +572,20 @@ class NavApp(HomeUI, App):
         self.route_layer.points = vm.route_points
         self.route_layer.fix = vm.location
         self.route_layer.heading = self.device_heading
+        if self.circle_manager and vm.route and vm.session_id and self.circle_manager.pins:
+            pin=self.circle_manager.pins[0]
+            if pin['pin_id'] not in self._shown_sponsored_pins:
+                self._shown_sponsored_pins.add(pin['pin_id'])
+                self.circle_manager.record_impression(pin['pin_id'],detoured=False)
+            self.route_layer.sponsored_pin=Point(pin['latitude'],pin['longitude'])
+            self.sponsored_banner.text=f"★ Sponsored: {pin['label']} · {max(1,round((pin.get('detour_seconds') or 180)/60))} min detour"
+            self.sponsored_banner.opacity=1
+            self.sponsored_banner.disabled=False
+        else:
+            self.route_layer.sponsored_pin=None
+            if hasattr(self,'sponsored_banner'):
+                self.sponsored_banner.opacity=0
+                self.sponsored_banner.disabled=True
         if (not vm.destination or vm.dynamic) and self.destination_marker:
             self.map.remove_marker(self.destination_marker)
             self.destination_marker = None
@@ -605,12 +690,15 @@ class NavApp(HomeUI, App):
         self.gps.start()
         if self.follow_session:
             self.follow_event = Clock.schedule_interval(self.follow_session.tick, 5)
+        if self.circle_manager:
+            self.circle_event = Clock.schedule_interval(self.circle_manager.poll,5)
         self.sync_event = Clock.schedule_interval(self.sync_cloud, 15)
         self.sync_cloud()
 
     def on_pause(self):
         self.paused = True
         if self.follow_session: self.follow_session.pause()
+        if self.circle_manager: self.circle_manager.pause()
         self.compass.stop()
         self.gps.stop()
         return True
@@ -618,6 +706,7 @@ class NavApp(HomeUI, App):
     def on_resume(self):
         self.paused = False
         if self.follow_session: self.follow_session.resume()
+        if self.circle_manager: self.circle_manager.resume()
         theme.select(self.store.get("theme", "system"))
         self.compass.start()
         self.update_android_insets()
@@ -626,6 +715,7 @@ class NavApp(HomeUI, App):
 
     def on_stop(self):
         if self.follow_session: self.follow_session.close()
+        if self.circle_manager: self.circle_manager.close()
         if hasattr(self, "follow_event"): self.follow_event.cancel()
         self.stopping = True
         self.android_back.stop()
@@ -634,6 +724,8 @@ class NavApp(HomeUI, App):
         self.vm.close()
         if hasattr(self, "sync_event"):
             self.sync_event.cancel()
+        if hasattr(self, "circle_event"):
+            self.circle_event.cancel()
         self.cloud_worker.shutdown(wait=False, cancel_futures=True)
         self.name_worker.shutdown(wait=False, cancel_futures=True)
         # Workers may still be finishing bounded HTTP calls using Store.

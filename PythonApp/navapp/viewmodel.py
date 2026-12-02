@@ -30,6 +30,7 @@ class MapViewModel:
         self.dynamic_target = None
         self.preview = False
         self.preview_query = None
+        self.last_off_route = False
         self._restore()
 
     def _restore(self):
@@ -61,7 +62,10 @@ class MapViewModel:
     def request_route(self, origin, destination):
         self._request(origin, destination=destination)
 
-    def _request(self, origin, destination=None, query=None, reroute=False, preview=False):
+    def request_route_via(self, origin, waypoint, destination):
+        self._request(origin, destination=destination, waypoint=waypoint)
+
+    def _request(self, origin, destination=None, query=None, reroute=False, preview=False, waypoint=None):
         if self.closed:
             return
         self.generation += 1
@@ -73,19 +77,26 @@ class MapViewModel:
 
         def work():
             target = destination if destination is not None else self.geocoder.search(query)
-            return target, self.router.route(origin, target)
+            if waypoint is None:
+                route = self.router.route(origin, target)
+            else:
+                first = self.router.route(origin, waypoint)
+                second = self.router.route(waypoint, target)
+                route = Route(first.points + second.points[1:], first.distance + second.distance,
+                              first.duration + second.duration)
+            return target, route
 
         future = self.executor.submit(work)
         self.future = future
 
         def done(result):
             if not result.cancelled():
-                self.dispatch(lambda: self._complete(generation, origin, query, reroute, result, preview))
+                self.dispatch(lambda: self._complete(generation, origin, query, reroute, result, preview, waypoint))
 
         future.add_done_callback(done)
         self.changed()
 
-    def _complete(self, generation, origin, query, reroute, future, preview=False):
+    def _complete(self, generation, origin, query, reroute, future, preview=False, waypoint=None):
         if self.closed or generation != self.generation:
             return
         try:
@@ -135,6 +146,7 @@ class MapViewModel:
         self.location = fix
         if self.route and (self.session_id or self.dynamic):
             off_route = self._progress(fix)
+            self.last_off_route = off_route
             stamp = self.clock()
             try:
                 if not self.dynamic and stamp - self.last_fix_write >= 5:

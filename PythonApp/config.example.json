@@ -7,5 +7,6 @@
     "database_url": ""
   },
   "follow_api_url": "",
+  "circles_api_url": "",
   "follow_backend": "firebase"
 }

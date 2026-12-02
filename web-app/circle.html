@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <title>Join an EzMove circle</title>
+  <link rel="stylesheet" href="/circle.css">
+  <script defer src="/circle.js"></script>
+</head>
+<body class="circle-page">
+  <main class="circle-shell">
+    <a class="circle-brand" href="/join">EzMove <span>CIRCLE</span></a>
+    <section id="circle-join" class="circle-card">
+      <p class="circle-eyebrow">PRIVATE CIRCLE</p><h1>Join this circle</h1>
+      <p>Enter the 4-digit PIN shared by the person who created this circle.</p>
+      <form id="circle-join-form">
+        <label for="circle-pin">Circle PIN</label><input id="circle-pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4}" maxlength="4" required>
+        <label for="circle-name">Display name <span>(optional)</span></label><input id="circle-name" maxlength="48" autocomplete="nickname">
+        <label for="circle-phone">Phone for SMS alerts <span>(optional)</span></label><input id="circle-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+233501234567">
+        <label class="circle-consent"><input id="circle-sms-opt-in" type="checkbox"><span>I want to receive circle alerts by SMS. My number is stored only if I check this box.</span></label>
+        <button class="circle-primary" type="submit">Join circle</button>
+      </form>
+      <p id="circle-error" class="circle-error" role="alert" hidden></p>
+    </section>
+    <section id="circle-dashboard" class="circle-card" hidden>
+      <div class="circle-heading"><div><p class="circle-eyebrow">CONNECTED</p><h1 id="circle-title">Your circle</h1></div><span id="circle-connection">Connecting…</span></div>
+      <p id="circle-id-text" class="circle-muted"></p>
+      <section><h2>Members</h2><div id="circle-members" class="circle-list"></div></section>
+      <section><h2>Trips</h2><div id="circle-trips" class="circle-list"></div></section>
+      <section><h2>Active SOS alerts</h2><div id="circle-sos" class="circle-list"></div></section>
+      <p class="circle-note">This page receives circle alerts while it stays open. SMS delivery can be delayed; call local emergency services if someone is in immediate danger.</p>
+    </section>
+  </main>
+</body>
+</html>
