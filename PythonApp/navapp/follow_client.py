@@ -19,7 +19,7 @@ class FollowClient:
     def call(self, method, path, body=None):
         # Wake a sleeping free host before sending a session mutation.
         # Never retry POST automatically: a timed-out request may have succeeded.
-        if method == 'POST' and path in ('/sessions', '/join'):
+        if method == 'POST' and path in ('/sessions', '/join', '/link'):
             try:
                 with urlopen(self.url.removesuffix('/v1/follow')+'/health', timeout=90) as response:
                     if json.loads(response.read(4096)).get('status') != 'ok':

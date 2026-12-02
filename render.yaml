@@ -17,3 +17,7 @@ services:
         sync: false
       - key: NAVAPI_SHARING_DB
         value: /tmp/sharing.db
+      - key: NAVAPI_VERCEL_URL
+        sync: false
+      - key: NAVAPI_CORS_ORIGINS
+        sync: false

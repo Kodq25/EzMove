@@ -7,9 +7,10 @@ from .geometry import distance
 
 
 class FollowController:
-    def __init__(self, client, vm, dispatch, changed, clock=time.time, store=None, pending_key='follow_pending_stop'):
+    def __init__(self, client, vm, dispatch, changed, clock=time.time, store=None, pending_key='follow_pending_stop', link_client=None):
         self.client,self.vm,self.dispatch,self.changed,self.clock=client,vm,dispatch,changed,clock
         self.store=store
+        self.link_client=link_client
         self.pending_key=pending_key
         self.worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix='follow')
         self.role=self.session=self.key=None
@@ -28,6 +29,9 @@ class FollowController:
         self.pending_revoke=None
         self.last_route=0
         self.last_destination=None
+        self.link_session=None
+        self.last_link_upload=0
+        self.pending_link_stop=None
 
     def notify(self):
         if not self.closed: self.changed()
@@ -44,7 +48,9 @@ class FollowController:
                 # A create/join may finish after Stop was pressed. Clean it up.
                 try:
                     value=future.result()
-                    if isinstance(value,dict) and value.get('id') and terminal:
+                    if isinstance(value,dict) and value.get('session_id'):
+                        self.pending_link_stop=value['session_id']
+                    elif isinstance(value,dict) and value.get('id') and terminal:
                         self.pending_stop=(value['id'], 'host' if 'key' in value else 'follower')
                 except Exception: pass
                 self.tick()
@@ -83,6 +89,34 @@ class FollowController:
         self.job(lambda:self.client.call('POST','/join',{'key':key}),complete,True)
         self.notify()
 
+    @property
+    def can_generate_link(self):
+        return bool(self.link_client and self.vm.route and self.vm.destination and
+                    self.vm.session_id and not self.vm.preview and not self.vm.dynamic)
+
+    def generate_link(self,minutes=30):
+        if not self.link_client or self.link_session or self.busy: return
+        if not self.can_generate_link:
+            self.status='Start an active navigation route before creating a link.';self.notify();return
+        destination=self.vm.destination
+        self.status='Creating destination link…';self.notify()
+        def complete(data):
+            self.link_session={'session_id':data['session_id'],'pin':data['pin'],
+                               'link':data['link'],'expires_at':data['expires_at'],
+                               'destination':data['destination']}
+            self.status='Destination link ready';self.notify()
+        self.job(lambda:self.link_client.call('POST','/link',{
+            'destination':{'latitude':destination.latitude,'longitude':destination.longitude},
+            'minutes':minutes}),complete)
+
+    def stop_link(self,defer=False):
+        if not self.link_session: return
+        sid=self.link_session['session_id']
+        self.link_session=None
+        self.pending_link_stop=sid
+        self.status='Stopping link sharing…';self.notify()
+        if not defer and not self.busy: self.tick()
+
     def on_fix(self,fix):
         self.fix,self.fix_time=fix,self.clock()
 
@@ -102,6 +136,8 @@ class FollowController:
         self.pending_revoke=None
 
     def stop(self):
+        if self.link_session:
+            self.stop_link(defer=True)
         self.generation+=1
         if self.session: self.pending_stop=(self.session,self.role)
         self.clear_local()
@@ -138,6 +174,10 @@ class FollowController:
     def tick(self,*_):
         if self.closed: return
         now=self.clock()
+        if self.link_session and (not self.vm.session_id or not self.vm.route or not self.vm.destination):
+            self.stop_link()
+        if self.link_session and now>=self.link_session['expires_at']:
+            self.stop_link()
         if self.role and now>=self.expires:
             self.stop();return
         if self.role=='follower' and self.target and now-self.target_seen>20:
@@ -156,9 +196,44 @@ class FollowController:
                 if self.store: self.store.set(self.pending_key,None)
                 self.status='Stopped';self.notify()
             self.job(end,ended);return
+        if self.pending_link_stop:
+            sid=self.pending_link_stop
+            def delete_link():
+                try: return self.link_client.call('DELETE',f'/session/{sid}')
+                except FollowError as error:
+                    if error.status==404: return {}
+                    raise
+            def ended_link(_):
+                self.pending_link_stop=None;self.status='Link sharing stopped';self.notify()
+            self.job(delete_link,ended_link);return
         if self.pending_revoke and self.role=='host':
             uid=self.pending_revoke;self.pending_revoke=None
             self.revoke(uid);return
+        if self.link_session and not self.paused and not self.session:
+            link=self.link_session;fix=self.fix;captured=self.fix_time;destination=self.vm.destination
+            needs_destination=bool(destination and (
+                destination.latitude!=link['destination']['latitude'] or
+                destination.longitude!=link['destination']['longitude']))
+            has_fix=bool(fix and fix.accuracy<=50 and now-captured<=15 and now-self.last_link_upload>=5)
+            if needs_destination or has_fix:
+                if has_fix: self.last_link_upload=now
+                def upload():
+                    if self.link_session is not link or self.paused: return {}
+                    updated={}
+                    if needs_destination:
+                        self.link_client.call('PUT',f"/session/{link['session_id']}/destination",{
+                            'latitude':destination.latitude,'longitude':destination.longitude})
+                        updated['_link_destination']={'latitude':destination.latitude,'longitude':destination.longitude}
+                    if has_fix:
+                        self.link_client.call('POST','/internal/host-location',{
+                            'session_id':link['session_id'],'latitude':fix.point.latitude,
+                            'longitude':fix.point.longitude,'accuracy':fix.accuracy,'timestamp':captured})
+                    return updated
+                def uploaded(data):
+                    if data.get('_link_destination') and self.link_session is link:
+                        link['destination']=data['_link_destination']
+                self.job(upload,uploaded)
+                return
         if self.paused or not self.session: return
         sid,role=self.session,self.role
         fix=self.fix
@@ -166,16 +241,41 @@ class FollowController:
         def work():
             if self.session!=sid or self.paused:
                 raise FollowError('Sharing paused')
+            link_destination=None
             if role=='host':
+                if self.link_client and self.link_session and self.vm.destination:
+                    link=self.link_session;destination=self.vm.destination
+                    changed=(destination.latitude!=link['destination']['latitude'] or
+                             destination.longitude!=link['destination']['longitude'])
+                    if changed:
+                        try:
+                            self.link_client.call('PUT',f"/session/{link['session_id']}/destination",{
+                                'latitude':destination.latitude,'longitude':destination.longitude})
+                            link_destination={'latitude':destination.latitude,'longitude':destination.longitude}
+                        except FollowError:
+                            pass
                 if fix and fix.accuracy<=50 and now-captured<=15:
                     self.client.call('PUT',f'/sessions/{sid}/location',{
                         'latitude':fix.point.latitude,'longitude':fix.point.longitude,
                         'accuracy':fix.accuracy,'captured_at':captured})
+                    if self.link_client and self.link_session:
+                        link=self.link_session
+                        try:
+                            self.link_client.call('POST','/internal/host-location',{
+                                'session_id':link['session_id'],'latitude':fix.point.latitude,
+                                'longitude':fix.point.longitude,'accuracy':fix.accuracy,'timestamp':captured})
+                        except FollowError:
+                            pass  # Retry the host mirror on the next GPS tick.
                 else:
                     self.client.call('DELETE',f'/sessions/{sid}/location')
-            return self.client.call('GET',f'/sessions/{sid}')
+            data=self.client.call('GET',f'/sessions/{sid}')
+            if link_destination: data['_link_destination']=link_destination
+            return data
         def complete(data):
             if self.paused: return
+            updated_destination=data.pop('_link_destination',None)
+            if self.link_session and updated_destination:
+                self.link_session['destination']=updated_destination
             self.followers=data.get('followers',[])
             location=data.get('location')
             if role=='host':

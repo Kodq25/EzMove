@@ -129,17 +129,21 @@ class NavApp(HomeUI, App):
         self.follow_session = None
         backend = self.config_data.get('follow_backend', 'firebase')
         follow_client = None
+        link_client = None
+        if self.cloud and self.config_data.get('follow_api_url'):
+            from navapp.follow_client import FollowClient
+            link_client = FollowClient(self.config_data['follow_api_url'], self.cloud)
         if self.cloud and backend == 'firebase' and firebase.get('database_url'):
             from navapp.realtime_follow import RealtimeFollowClient
             follow_client = RealtimeFollowClient(firebase['database_url'], self.cloud)
         elif self.cloud and backend == 'render' and self.config_data.get('follow_api_url'):
             from navapp.follow_client import FollowClient
             follow_client = FollowClient(self.config_data['follow_api_url'], self.cloud)
-        if follow_client:
+        if follow_client or link_client:
             from navapp.follow import FollowController
-            self.follow_session = FollowController(follow_client, self.vm,
+            self.follow_session = FollowController(follow_client or link_client, self.vm,
                 self.dispatch_ui, self.refresh_follow, store=self.store,
-                pending_key='follow_pending_stop:' + backend)
+                pending_key='follow_pending_stop:' + backend,link_client=link_client)
         theme.select(self.store.get("theme", "system"))
         Window.softinput_mode = "below_target"
         root = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(6))
@@ -443,6 +447,8 @@ class NavApp(HomeUI, App):
     def end_navigation(self):
         if self.follow_session and self.follow_session.role == 'follower':
             self.follow_session.stop()
+        elif self.follow_session and self.follow_session.link_session:
+            self.follow_session.stop_link()
         try:
             self.vm.end_navigation()
             self.set_message("Navigation ended")

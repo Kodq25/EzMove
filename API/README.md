@@ -99,6 +99,34 @@ it does not call Render for Follow Me. The optional [legacy server implementatio
 remains available and uses Firebase identity tokens plus server-side SQLite,
 independently of the navigation API key.
 
+### Destination links for the web viewer
+
+The optional link flow uses this FastAPI service even when the mobile app's
+regular Follow Me transport is Firebase RTDB. Configure `follow_api_url` in the
+mobile app's private `config.json` with this API origin. The mobile controller
+checks for an active, non-preview navigation route before it asks the API to
+create a link. The server stores the destination supplied by that authenticated
+request and mirrors later host GPS fixes through the Firebase-authenticated
+`POST /v1/follow/internal/host-location` endpoint.
+
+Set `NAVAPI_VERCEL_URL` to the deployed static site's HTTPS origin and
+`NAVAPI_CORS_ORIGINS` to the same exact origin. Without those values the generated
+link contains a placeholder and browser requests will fail CORS. Deploy the
+static viewer from [`web-app/`](../web-app/README.md), then set its API origin in
+`web-app/join.js`.
+
+Public link endpoints are `POST /v1/follow/verify-pin`, `GET
+/v1/follow/session/{id}`, `POST /v1/follow/web/location`, and WebSocket
+`/v1/follow/ws/{id}`. The authenticated host can update the shared destination
+with `PUT /v1/follow/session/{id}/destination` while navigation changes. A valid PIN returns a short-lived bearer access token;
+the viewer uses it for snapshots, WebSocket connection, and location uploads.
+This keeps the session ID in the share URL from bypassing the separate PIN.
+Link sessions expire after 5–120 minutes, location fixes older than 20 seconds
+or above 50 m accuracy are rejected, and one session supports up to 20
+participants. Like the existing SQLite sharing store, link sessions on the
+provided Free Render setup use temporary storage and disappear on service
+restarts.
+
 For Render deployment, see [Render setup](RENDER.md) and the repository-root
 `render.yaml`. The provided Blueprint uses the Free plan with temporary session
 storage. The deployed service is separate from the Android app and its Firebase

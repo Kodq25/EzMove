@@ -1,5 +1,6 @@
 ﻿"""Short-lived sharing sessions. Only the latest location is retained."""
 import hashlib
+import re
 import secrets
 import sqlite3
 import threading
@@ -15,6 +16,7 @@ class SharingStore:
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA foreign_keys=ON')
         self.db.execute('PRAGMA secure_delete=ON')
+        self.db.execute('PRAGMA journal_mode=WAL')
         self.db.executescript('''
             CREATE TABLE IF NOT EXISTS live_sessions (
                 id TEXT PRIMARY KEY, key_hash TEXT UNIQUE NOT NULL, host TEXT NOT NULL,
@@ -26,6 +28,22 @@ class SharingStore:
                 PRIMARY KEY(session,uid));
             CREATE TABLE IF NOT EXISTS live_limits (
                 identity TEXT PRIMARY KEY, started REAL NOT NULL, count INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS link_sessions (
+                id TEXT PRIMARY KEY, pin_hash TEXT NOT NULL, host_uid TEXT NOT NULL,
+                destination_lat REAL NOT NULL, destination_lon REAL NOT NULL,
+                created REAL NOT NULL, expires REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS link_sessions_host ON link_sessions(host_uid);
+            CREATE TABLE IF NOT EXISTS link_participants (
+                session_id TEXT NOT NULL REFERENCES link_sessions(id) ON DELETE CASCADE,
+                participant_id TEXT NOT NULL, role TEXT NOT NULL,
+                latitude REAL, longitude REAL, accuracy REAL, updated REAL NOT NULL,
+                PRIMARY KEY (session_id,participant_id));
+            CREATE TABLE IF NOT EXISTS link_rate_limits (
+                identity TEXT PRIMARY KEY, started REAL NOT NULL, count INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS link_access_tokens (
+                session_id TEXT NOT NULL REFERENCES link_sessions(id) ON DELETE CASCADE,
+                token_hash TEXT NOT NULL, expires REAL NOT NULL,
+                PRIMARY KEY (session_id,token_hash));
         ''')
         self.db.commit()
 
@@ -35,6 +53,117 @@ class SharingStore:
             self.db.execute('DELETE FROM live_sessions WHERE expires<=?', (now,))
             self.db.execute('UPDATE live_sessions SET latitude=NULL,longitude=NULL,accuracy=NULL,updated=NULL WHERE updated<?', (now-20,))
             self.db.execute('DELETE FROM live_limits WHERE started<?', (now-120,))
+            self.db.execute('DELETE FROM link_sessions WHERE expires<=?', (now,))
+            self.db.execute('DELETE FROM link_rate_limits WHERE started<?', (now-120,))
+
+    def link_limit(self, identity, maximum):
+        with self.lock, self.db:
+            now=self.clock()
+            row=self.db.execute('SELECT * FROM link_rate_limits WHERE identity=?',(identity,)).fetchone()
+            count=row['count']+1 if row and row['started']>now-60 else 1
+            started=row['started'] if row and row['started']>now-60 else now
+            if count>maximum:
+                raise HTTPException(429,'Too many attempts. Please wait.',headers={'Retry-After':'60'})
+            self.db.execute('INSERT OR REPLACE INTO link_rate_limits VALUES (?,?,?)',(identity,started,count))
+
+    def create_link_session(self, host_uid, destination_lat, destination_lon, minutes, pin):
+        with self.lock, self.db:
+            self.cleanup()
+            self.link_limit('create:'+host_uid,5)
+            sid=secrets.token_urlsafe(24)
+            now=self.clock(); expires=now+minutes*60
+            digest=hashlib.sha256(pin.encode('ascii')).hexdigest()
+            self.db.execute('INSERT INTO link_sessions VALUES (?,?,?,?,?,?,?)',
+                (sid,digest,host_uid,destination_lat,destination_lon,now,expires))
+            return {'session_id':sid,'expires_at':expires,
+                    'destination':{'latitude':destination_lat,'longitude':destination_lon}}
+
+    def verify_pin(self, session_id, pin, identity):
+        # Account for every attempt before checking validity.
+        self.link_limit('verify:'+identity+':'+session_id,10)
+        with self.lock, self.db:
+            row=self.db.execute('SELECT * FROM link_sessions WHERE id=?',(session_id,)).fetchone()
+            if not row or row['expires']<=self.clock():
+                raise HTTPException(404,'Session expired or not found')
+            digest=hashlib.sha256(pin.encode('ascii')).hexdigest()
+            if not secrets.compare_digest(row['pin_hash'],digest):
+                raise HTTPException(403,'Invalid PIN')
+            token=secrets.token_urlsafe(32)
+            self.db.execute('INSERT INTO link_access_tokens VALUES (?,?,?)',
+                (session_id,hashlib.sha256(token.encode('ascii')).hexdigest(),row['expires']))
+            return {'ok':True,'session_id':session_id,
+                    'destination':{'latitude':row['destination_lat'],'longitude':row['destination_lon']},
+                    'expires_at':row['expires'],'access_token':token}
+
+    def authorize_link(self,session_id,token):
+        if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',token):
+            raise HTTPException(401,'PIN verification required')
+        digest=hashlib.sha256(token.encode('ascii')).hexdigest()
+        with self.lock:
+            row=self.db.execute('''SELECT 1 FROM link_access_tokens t JOIN link_sessions s ON s.id=t.session_id
+                WHERE t.session_id=? AND t.token_hash=? AND t.expires>?''',(session_id,digest,self.clock())).fetchone()
+            if not row: raise HTTPException(401,'PIN verification required')
+
+    def link_session(self, session_id, token=None):
+        with self.lock:
+            self.cleanup()
+            row=self.db.execute('SELECT * FROM link_sessions WHERE id=?',(session_id,)).fetchone()
+            if not row: raise HTTPException(404,'Session expired or not found')
+            self.authorize_link(session_id,token)
+            return self._link_snapshot(row)
+
+    def link_snapshot(self,session_id):
+        with self.lock:
+            self.cleanup()
+            row=self.db.execute('SELECT * FROM link_sessions WHERE id=?',(session_id,)).fetchone()
+            if not row: raise HTTPException(404,'Session expired or not found')
+            return self._link_snapshot(row)
+
+    def _link_snapshot(self,row):
+        session_id=row['id']
+        participants=self.get_participants(session_id)
+        return {'session_id':session_id,'status':'active',
+                'destination':{'latitude':row['destination_lat'],'longitude':row['destination_lon']},
+                'expires_at':row['expires'],'participants':participants}
+
+    def get_participants(self, session_id):
+        with self.lock:
+            return [dict(id=r['participant_id'],role=r['role'],latitude=r['latitude'],
+                         longitude=r['longitude'],accuracy=r['accuracy'],updated=r['updated'])
+                    for r in self.db.execute('SELECT * FROM link_participants WHERE session_id=?',(session_id,))]
+
+    def upsert_participant(self, session_id, participant_id, role, lat, lon, accuracy, updated):
+        with self.lock, self.db:
+            self.cleanup()
+            row=self.db.execute('SELECT id FROM link_sessions WHERE id=?',(session_id,)).fetchone()
+            if not row: raise HTTPException(404,'Session expired or not found')
+            self.db.execute('''INSERT INTO link_participants VALUES (?,?,?,?,?,?,?)
+                ON CONFLICT(session_id,participant_id) DO UPDATE SET role=excluded.role,
+                latitude=excluded.latitude,longitude=excluded.longitude,accuracy=excluded.accuracy,
+                updated=excluded.updated''',
+                (session_id,participant_id,role,lat,lon,accuracy,updated))
+
+    def update_link_host(self, session_id, host_uid, lat, lon, accuracy, updated):
+        with self.lock:
+            self.cleanup()
+            row=self.db.execute('SELECT host_uid FROM link_sessions WHERE id=?',(session_id,)).fetchone()
+            if not row: raise HTTPException(404,'Session expired or not found')
+            if row['host_uid']!=host_uid: raise HTTPException(403,'Not the session host')
+        self.upsert_participant(session_id,'host','host',lat,lon,accuracy,updated)
+
+    def update_link_destination(self,session_id,host_uid,lat,lon):
+        with self.lock,self.db:
+            self.cleanup()
+            row=self.db.execute('SELECT host_uid FROM link_sessions WHERE id=?',(session_id,)).fetchone()
+            if not row: raise HTTPException(404,'Session expired or not found')
+            if row['host_uid']!=host_uid: raise HTTPException(403,'Not the session host')
+            self.db.execute('UPDATE link_sessions SET destination_lat=?,destination_lon=? WHERE id=?',
+                            (lat,lon,session_id))
+            return {'status':'updated'}
+
+    def delete_link_session(self, session_id):
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM link_sessions WHERE id=?',(session_id,))
 
     def limit(self, uid, action, maximum):
         with self.lock, self.db:

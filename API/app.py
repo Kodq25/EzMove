@@ -11,6 +11,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Security
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 from PythonApp.navapp.models import Point
@@ -103,6 +104,10 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
 
     app = FastAPI(title='EzMove Navigation API', version='0.1.0', lifespan=lifespan,
                   description='Driving routes and place lookup. Coordinates use WGS84. No live traffic estimates.')
+    origins=[value.strip() for value in os.environ.get('NAVAPI_CORS_ORIGINS','').split(',') if value.strip()]
+    if origins:
+        app.add_middleware(CORSMiddleware,allow_origins=origins,allow_methods=['GET','POST','PUT','DELETE'],
+                           allow_headers=['Authorization','Content-Type'],allow_credentials=False)
     @app.middleware('http')
     async def private_sharing(request, call_next):
         response=await call_next(request)
