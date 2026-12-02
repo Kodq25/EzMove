@@ -310,7 +310,7 @@ class CircleManager:
             kwargs={'ping_interval':20,'ping_timeout':10},daemon=True,name='circle-websocket')
         self._socket_thread.start()
 
-    def poll(self):
+    def poll(self, _dt=0):
         if self.closed:
             return
         now=self.clock()

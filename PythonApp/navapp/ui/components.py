@@ -54,7 +54,9 @@ class Field(TextInput):
         self.hint_text_color = theme.muted
 
 def button(text, action, **kwargs):
-    result = Action(text=text, size_hint_y=None, height=dp(48), **kwargs)
+    kwargs.setdefault('size_hint_y', None)
+    kwargs.setdefault('height', dp(48))
+    result = Action(text=text, **kwargs)
     result.bind(on_release=lambda *_: action())
     return result
 
