@@ -102,18 +102,18 @@ independently of the navigation API key.
 ### Destination links for the web viewer
 
 The optional link flow uses this FastAPI service even when the mobile app's
-regular Follow Me transport is Firebase RTDB. Configure `follow_api_url` in the
-mobile app's private `config.json` with this API origin. The mobile controller
-checks for an active, non-preview navigation route before it asks the API to
-create a link. The server stores the destination supplied by that authenticated
-request and mirrors later host GPS fixes through the Firebase-authenticated
-`POST /v1/follow/internal/host-location` endpoint.
+regular Follow Me transport is Firebase RTDB. Keep `follow_api_url` in the
+mobile app's private `config.json` pointed at this API origin. The mobile
+controller checks for an active, non-preview navigation route before it asks
+the API to create a link. The server stores the destination supplied by that
+authenticated request and mirrors later host GPS fixes through the
+Firebase-authenticated `POST /v1/follow/internal/host-location` endpoint.
 
-Set `NAVAPI_VERCEL_URL` to the deployed static site's HTTPS origin and
-`NAVAPI_CORS_ORIGINS` to the same exact origin. Without those values the generated
-link contains a placeholder and browser requests will fail CORS. Deploy the
-static viewer from [`web-app/`](../web-app/README.md), then set its API origin in
-`web-app/join.js`.
+For the web viewer, set `NAVAPI_VERCEL_URL` to the deployed static site's HTTPS
+origin. The API automatically adds that origin to its CORS allowlist. Add any
+other trusted browser origins to `NAVAPI_CORS_ORIGINS` as a comma-separated
+list. The viewer uses this API at `https://ezmove-api.onrender.com`; see the
+[Vercel web viewer setup](../web-app/README.md).
 
 Public link endpoints are `POST /v1/follow/verify-pin`, `GET
 /v1/follow/session/{id}`, `POST /v1/follow/web/location`, and WebSocket

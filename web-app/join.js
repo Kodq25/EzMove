@@ -1,5 +1,5 @@
-/* Replace API_DOMAIN with the public HTTPS API hostname before deploying. */
-const API_BASE = 'https://API_DOMAIN';
+// The static site runs on Vercel; the stateful FastAPI service remains on Render.
+const API_BASE = 'https://ezmove-api.onrender.com';
 const pathParts=location.pathname.split('/').filter(Boolean);
 const sessionId = decodeURIComponent((pathParts.length>1 ? pathParts.at(-1) : '') || new URLSearchParams(location.search).get('session') || '');
 const pinForm = document.querySelector('#pin-form');
@@ -29,6 +29,8 @@ pinForm.addEventListener('submit', async event => {
   event.preventDefault(); pinError.textContent = '';
   const pin = document.querySelector('#pin').value;
   if (!/^[0-9]{4}$/.test(pin) || !sessionId) { pinError.textContent = 'Check the link and enter a 4-digit PIN.'; return; }
+  pinError.textContent = 'Connecting to EzMove…';
+  try { await fetch(`${API_BASE}/health`, {mode:'no-cors',cache:'no-store',signal:AbortSignal.timeout(90000)}); } catch (_) {}
   const response = await api('/verify-pin', {method:'POST',body:JSON.stringify({session_id:sessionId,pin})}).catch(() => null);
   if (!response) { pinError.textContent = 'Could not connect. Check your internet and try again.'; return; }
   if (response.status === 403) { pinError.textContent = 'Invalid PIN.'; return; }

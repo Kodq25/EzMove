@@ -85,7 +85,8 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
         if len(key) < 32:
             raise RuntimeError('Set NAVAPI_KEY to a random secret of at least 32 characters')
         from .sharing_store import SharingStore
-        path=Path(os.environ.get('NAVAPI_SHARING_DB', 'API/data/sharing.db'))
+        default_db='/tmp/sharing.db' if os.environ.get('VERCEL') else 'API/data/sharing.db'
+        path=Path(os.environ.get('NAVAPI_SHARING_DB', default_db))
         if sharing_store is None:
             path.parent.mkdir(parents=True,exist_ok=True)
         app.state.sharing=sharing_store or SharingStore(path)
@@ -104,7 +105,10 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
 
     app = FastAPI(title='EzMove Navigation API', version='0.1.0', lifespan=lifespan,
                   description='Driving routes and place lookup. Coordinates use WGS84. No live traffic estimates.')
-    origins=[value.strip() for value in os.environ.get('NAVAPI_CORS_ORIGINS','').split(',') if value.strip()]
+    origins=[value.strip().rstrip('/') for value in os.environ.get('NAVAPI_CORS_ORIGINS','').split(',') if value.strip()]
+    vercel_origin=os.environ.get('NAVAPI_VERCEL_URL','').strip().rstrip('/')
+    if vercel_origin and vercel_origin not in origins:
+        origins.append(vercel_origin)
     if origins:
         app.add_middleware(CORSMiddleware,allow_origins=origins,allow_methods=['GET','POST','PUT','DELETE'],
                            allow_headers=['Authorization','Content-Type'],allow_credentials=False)
