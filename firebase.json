@@ -2,6 +2,9 @@
   "database": {
     "rules": "PythonApp/database.rules.json"
   },
+  "functions": {
+    "source": "functions"
+  },
   "emulators": {
     "database": {
       "port": 9000

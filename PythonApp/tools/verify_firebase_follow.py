@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from navapp.cloud import FirebaseSync
 from navapp.realtime_follow import RealtimeFollowClient
-from navapp.follow_client import FollowError
+from navapp.follow_errors import FollowError
 from navapp.services import request_json
 
 class MemoryStore:

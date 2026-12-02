@@ -19,8 +19,7 @@ Keep that PowerShell session open. Visit http://127.0.0.1:8000/docs and use
 **Authorize** with your `NAVAPI_KEY`. The server never prints either secret.
 `ADMIN_API_KEY` is separate and must only be used for customer administration.
 Docs and `/health` are public. Navigation endpoints (`/v1/routes`, `/v1/geocode`,
-`/v1/reverse`) require `X-API-Key`. The separate `/v1/follow` endpoints require
-a Firebase ID token in `Authorization: Bearer ...`, not that shared key.
+`/v1/reverse`) require `X-API-Key`.
 Do not embed this shared server secret in a distributed mobile app.
 
 ## Endpoints
@@ -101,38 +100,17 @@ its [security](https://fastapi.tiangolo.com/reference/security/) and
 
 ## Follow Me
 
-The Android app now defaults to [direct Firebase Realtime Database sharing](../PythonApp/FIREBASE_FOLLOW.md);
-it does not call Render for Follow Me. The optional [legacy server implementation](FOLLOW_ME.md)
-remains available and uses Firebase identity tokens plus server-side SQLite,
-independently of the navigation API key.
+Follow Me, including destination links and the web viewer, uses Firebase Auth,
+Realtime Database, and Firebase Cloud Functions. It does not use this Render
+API. See [Firebase Follow Me setup](../PythonApp/FIREBASE_FOLLOW.md).
 
 ### Destination links for the web viewer
 
-The optional link flow uses this FastAPI service even when the mobile app's
-regular Follow Me transport is Firebase RTDB. Keep `follow_api_url` in the
-mobile app's private `config.json` pointed at this API origin. The mobile
-controller checks for an active, non-preview navigation route before it asks
-the API to create a link. The server stores the destination supplied by that
-authenticated request and mirrors later host GPS fixes through the
-Firebase-authenticated `POST /v1/follow/internal/host-location` endpoint.
-
-For the web viewer, set `NAVAPI_VERCEL_URL` to the deployed static site's HTTPS
-origin. The API automatically adds that origin to its CORS allowlist. Add any
-other trusted browser origins to `NAVAPI_CORS_ORIGINS` as a comma-separated
-list. The viewer uses this API at `https://ezmove-api.onrender.com`; see the
-[Vercel web viewer setup](../web-app/README.md).
-
-Public link endpoints are `POST /v1/follow/verify-pin`, `GET
-/v1/follow/session/{id}`, `POST /v1/follow/web/location`, and WebSocket
-`/v1/follow/ws/{id}`. The authenticated host can update the shared destination
-with `PUT /v1/follow/session/{id}/destination` while navigation changes. A valid PIN returns a short-lived bearer access token;
-the viewer uses it for snapshots, WebSocket connection, and location uploads.
-This keeps the session ID in the share URL from bypassing the separate PIN.
-Link sessions expire after 5–120 minutes, location fixes older than 20 seconds
-or above 50 m accuracy are rejected, and one session supports up to 20
-participants. Like the existing SQLite sharing store, link sessions on the
-provided Free Render setup use temporary storage and disappear on service
-restarts.
+Follow links are created and verified by Firebase Cloud Functions. The host
+shares a four-digit code, which the static Vercel viewer uses to find the active
+session. The viewer reads and writes permitted participant data through Firebase
+Realtime Database after code verification. Configure the Firebase web app in
+`web-app/firebase-config.js`; see the Firebase setup guide.
 
 ## Circle safety, SOS, and sponsored pins
 
@@ -177,6 +155,5 @@ impression, and routes through the selected business before returning to the
 original destination.
 
 For Render deployment, see [Render setup](RENDER.md) and the repository-root
-`render.yaml`. The provided Blueprint uses the Free plan with temporary session
-storage. The deployed service is separate from the Android app and its Firebase
-sharing backend.
+`render.yaml`. The provided Blueprint uses the Free plan with temporary SQLite
+storage. The deployed API supports Circles and portals; Follow Me uses Firebase.

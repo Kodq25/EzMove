@@ -1,4 +1,4 @@
-﻿"""Follow Me dialogs with explicit duration choice and high-contrast surfaces."""
+"""Follow Me dialogs with explicit duration choice and high-contrast surfaces."""
 from datetime import datetime
 from kivy.core.clipboard import Clipboard
 from kivy.core.window import Window
@@ -164,61 +164,31 @@ def show_follow(app):
         if not session: return
         status.text = session.status
         link = getattr(session,'link_session',None)
-        signature = (session.role,session.key,session.expires,
-                     tuple((f['id'],f['connected']) for f in session.followers),
-                     link and (link['session_id'],link['pin']),getattr(session,'can_generate_link',False))
+        signature = (session.role, link and (link['session_id'],link['pin']),
+                     getattr(session,'can_generate_link',False))
         if signature == state['signature']:
             update_buttons(); return
         state['signature'] = signature
         body.clear_widgets(); guarded.clear()
-        if session.role == 'host':
-            body.add_widget(text('Sharing your location while this app is open.\nOnly give this key to people you trust.'))
-            body.add_widget(DialogField(text=session.key or '',readonly=True))
-            body.add_widget(text('Expires at '+datetime.fromtimestamp(session.expires).strftime('%H:%M'),12))
-            row(action('Copy',lambda:copy(session.key or '', 'Key copied. Send it only to someone you trust.')),
-                action('Share',lambda:send('Follow me in EzMove. Session key: '+session.key,'Share session key'),'primary'))
-            body.add_widget(text('Revoking a follower also replaces the sharing key.',12))
-            for index,follower in enumerate(session.followers,1):
-                row(text(f"Follower {index} · {'connected' if follower['connected'] else 'disconnected'}",12),
-                    action('Revoke',lambda uid=follower['id']:session.revoke(uid),'danger'))
-            # Stopping remains available during an in-flight network request.
-            body.add_widget(DialogAction('Stop Sharing',session.stop,'danger'))
-        elif session.role == 'follower':
-            body.add_widget(text('Following the green target marker. Your position is blue.'))
-            body.add_widget(text('Route and arrival estimates update as the target moves. Sharing pauses in the background.'))
-            body.add_widget(text('Session expires at '+datetime.fromtimestamp(session.expires).strftime('%H:%M'),12))
-            body.add_widget(DialogAction('Stop Following',session.stop,'danger'))
+        body.add_widget(text('Share your live location and destination with people you trust. Updates pause when this app is in the background.'))
+        if link:
+            body.add_widget(text('Your 4-digit Follow Me code',14,INK,True))
+            body.add_widget(text(link['pin'],32,INK,True))
+            body.add_widget(DialogField(text=link['link'],readonly=True))
+            body.add_widget(text('Expires at '+datetime.fromtimestamp(link['expires_at']).strftime('%H:%M'),12))
+            row(action('Copy Code',lambda:copy(link['pin'],'Code copied.')),
+                action('Share Code',lambda:send('Follow my route in EzMove: '+link['link']+' Code: '+link['pin'],'Share Follow Me code'),'primary'))
+            body.add_widget(text('Anyone with this code can see your location and destination until it expires or you stop sharing.',12))
+            body.add_widget(DialogAction('Stop Sharing',session.stop_link,'danger'))
         else:
-            body.add_widget(text('Let someone follow your location, or enter their key to follow them.'))
+            body.add_widget(text('Generate a 4-digit code to enter on the EzMove web app.'))
             choose_duration('minutes')
-            body.add_widget(text('Generate a key to share your live location with key holders for the selected time. Updates pause when this app is in the background.',12))
-            body.add_widget(action('Generate Key',lambda:session.generate(state['minutes']),'primary',
-                                   lambda:state['minutes'] is not None and not getattr(session,'pending_stop',None)))
-            body.add_widget(text('Have a sharing key?',14,INK,True))
-            entry = DialogField(text=state['entry'],hint_text='Enter session key')
-            entry.bind(text=lambda w,v: (state.update(entry=v), update_buttons()))
-            body.add_widget(entry)
-            body.add_widget(action('Enter Key / Follow',lambda:session.join(state['entry']),
-                                   enabled=lambda:bool(state['entry'].strip()) and not getattr(session,'pending_stop',None)))
-        if getattr(session,'link_client',None):
-            body.add_widget(text('Destination link sharing',16,INK,True))
-            if link:
-                body.add_widget(text('PIN: '+link['pin'],16,INK,True))
-                body.add_widget(DialogField(text=link['link'],readonly=True))
-                body.add_widget(text('Expires at '+datetime.fromtimestamp(link['expires_at']).strftime('%H:%M'),12))
-                row(action('Copy Link',lambda:copy(link['link'],'Link copied.')),
-                    action('Copy PIN',lambda:copy(link['pin'],'PIN copied.')))
-                body.add_widget(action('Share Link + PIN',lambda:send('Follow my route in EzMove: '+link['link']+' PIN: '+link['pin'],'Share destination link'),'primary'))
-                body.add_widget(text('Anyone with this link and PIN can see your location and destination until you stop sharing or it expires.',12))
-                body.add_widget(DialogAction('Stop Link Sharing',session.stop_link,'danger'))
-            else:
-                body.add_widget(text('Share your active route destination with someone using a browser.'))
-                choose_duration('link_minutes')
-                body.add_widget(text('Generating a link shares your live location and destination with anyone who has the link and PIN for the chosen time.',12))
-                body.add_widget(action('Generate Destination Link',lambda:session.generate_link(state['link_minutes']),'primary',
-                    lambda:state['link_minutes'] is not None and session.can_generate_link))
-                if not session.can_generate_link:
-                    body.add_widget(text('Start a route to enable destination link sharing.',12))
+            body.add_widget(action('Generate 4-digit Code',lambda:session.generate_link(state['minutes']),'primary',
+                lambda:state['minutes'] is not None and session.can_generate_link and not getattr(session,'pending_link_stop',None)))
+            if not session.can_generate_link:
+                body.add_widget(text('Start a route to enable sharing.',12))
+            if session.role:
+                body.add_widget(DialogAction('Stop Existing Mobile Session',session.stop,'danger'))
         update_buttons(); resize()
     if session:
         app.follow_dialog_refresh = refresh; refresh()

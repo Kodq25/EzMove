@@ -14,7 +14,7 @@ from unittest.mock import patch
 from urllib.request import Request, urlopen
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from navapp.realtime_follow import RealtimeFollowClient
-from navapp.follow_client import FollowError
+from navapp.follow_errors import FollowError
 BASE='http://127.0.0.1:9000'
 NS='demo-ezmove'
 

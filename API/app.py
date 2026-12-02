@@ -112,8 +112,8 @@ class Cache:
                 self.items.popitem(last=False)
 
 
-def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, sharing_store=None,
-               identity_verifier=None, api_store=None, admin_api_key=None, circle_store=None,
+def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60,
+               api_store=None, admin_api_key=None, circle_store=None,
                sms_client=None):
     key = api_key if api_key is not None else os.environ.get('NAVAPI_KEY', '')
     admin_key = admin_api_key if admin_api_key is not None else os.environ.get('ADMIN_API_KEY', '')
@@ -121,14 +121,9 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
     async def lifespan(app):
         if len(key) < 32:
             raise RuntimeError('Set NAVAPI_KEY to a random secret of at least 32 characters')
-        from .sharing_store import SharingStore
-        default_db='/tmp/sharing.db' if os.environ.get('VERCEL') else 'API/data/sharing.db'
-        path=Path(os.environ.get('NAVAPI_SHARING_DB', default_db))
-        if sharing_store is None:
-            path.parent.mkdir(parents=True,exist_ok=True)
-        app.state.sharing=sharing_store or SharingStore(path)
         from .api_store import APIStore
-        api_path=Path(os.environ.get('NAVAPI_DATABASE', str(path)))
+        default_db='/tmp/ezmove.db' if os.environ.get('VERCEL') else 'API/data/ezmove.db'
+        api_path=Path(os.environ.get('NAVAPI_DATABASE', default_db))
         if api_store is None:
             api_path.parent.mkdir(parents=True,exist_ok=True)
         app.state.api_store=api_store or APIStore(api_path)
@@ -143,7 +138,6 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
         app.state.circle_service=CircleService(app.state.circle_store, sms_client or MNotifyClient(), hub)
         async def cleanup():
             while True:
-                await asyncio.to_thread(app.state.sharing.cleanup)
                 await asyncio.to_thread(app.state.api_store.cleanup)
                 await asyncio.to_thread(app.state.circle_store.cleanup)
                 await asyncio.to_thread(app.state.circle_service.check_stalled)
@@ -155,7 +149,6 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
             task.cancel()
             try: await task
             except asyncio.CancelledError: pass
-            if sharing_store is None: app.state.sharing.close()
             if api_store is None: app.state.api_store.close()
             if circle_store is None: app.state.circle_store.close()
 
@@ -172,7 +165,7 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
     async def private_sharing(request, call_next):
         started=time.perf_counter()
         response=await call_next(request)
-        if request.url.path.startswith(('/v1/follow','/v1/api/','/v1/admin/','/v1/circles','/v1/pins')):
+        if request.url.path.startswith(('/v1/api/','/v1/admin/','/v1/circles','/v1/pins')):
             response.headers['Cache-Control']='no-store, private'
         context=getattr(request.state,'api_context',None)
         if context and not context.get('is_legacy') and request.url.path.startswith(('/v1/routes','/v1/geocode','/v1/reverse','/v1/api/')):
@@ -330,8 +323,6 @@ def create_app(*, api_key=None, router=None, geocoder=None, rate_limit=60, shari
     def admin_update_customer(customer_id: str, body: CustomerUpdate):
         return {'customer':app.state.api_store.update_customer(customer_id, **body.model_dump(exclude_unset=True))}
 
-    from .sharing import sharing_router
-    app.include_router(sharing_router(lambda: app.state.sharing, identity_verifier))
     from .circles import circle_router
     app.include_router(circle_router(lambda: app.state.circle_service))
     return app

@@ -1,7 +1,7 @@
 ﻿"""UI-thread controller for foreground-only sharing and dynamic routing."""
 import time
 from concurrent.futures import ThreadPoolExecutor
-from .follow_client import FollowError
+from .follow_errors import FollowError
 from .models import Point
 from .geometry import distance
 

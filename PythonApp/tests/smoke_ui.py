@@ -42,12 +42,12 @@ class SmokeApp(NavApp):
             original_follow = self.follow_session
             try:
                 for role in (None, 'host', 'follower'):
-                    self.follow_session = SimpleNamespace(role=role, status='Connected', key='a'*22,
-                        followers=[{'id':'test-follower','connected':True}], expires=2000000000,
-                        generate=lambda *_:None, join=lambda *_:None, stop=lambda:None, revoke=lambda *_:None)
+                    self.follow_session = SimpleNamespace(role=role, status='Connected', busy=False,
+                        link_session=None, can_generate_link=True,
+                        generate_link=lambda *_:None, stop_link=lambda:None, stop=lambda:None)
                     popup=show_follow(self)
                     texts=[getattr(widget,'text','') for widget in popup.walk()]
-                    assert ('Stop Sharing' if role=='host' else 'Stop Following' if role=='follower' else 'Generate Key') in texts
+                    assert 'Generate 4-digit Code' in texts
                     popup.dismiss()
             finally:
                 self.follow_session=original_follow
