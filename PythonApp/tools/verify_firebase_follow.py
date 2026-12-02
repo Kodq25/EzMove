@@ -26,9 +26,12 @@ def main():
             auth=FirebaseSync(MemoryStore(),config['api_key'],config['project_id'])
             auth.authenticate();users.append(auth)
         host,guest,stranger=[RealtimeFollowClient(config['database_url'],auth) for auth in users]
-        session=host.call('POST','/sessions',{'consent':True,'minutes':5})
+        session=host.call('POST','/link',{'minutes':5,'destination':{'latitude':4.92,'longitude':-1.76}})
+        session['id']=session['session_id']
+        assert session['link'].endswith('#'+session['key'])
         sid=session['id'];path='/sessions/'+sid
         guest.call('POST','/join',{'key':session['key']})
+        assert guest.request('GET','sessions/'+sid+'/destination')['latitude']==4.92
         def denied(action):
             try:action()
             except FollowError as error:

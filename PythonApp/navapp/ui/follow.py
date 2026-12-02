@@ -13,6 +13,7 @@ from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 from kivy.utils import platform
 from .typography import FONT
+from .theme import theme
 from .location_controls import LocateButton
 
 BG = (.114, .133, .157, 1)
@@ -25,7 +26,8 @@ CYAN = (.35, .87, .96, 1)
 RED = (1, .59, .59, 1)
 
 
-def rounded(widget, fill, edge=EDGE, radius=12):
+def rounded(widget, fill, edge=None, radius=12):
+    edge = EDGE if edge is None else edge
     with widget.canvas.before:
         tint = Color(*fill)
         shape = RoundedRectangle(radius=[dp(radius)])
@@ -40,7 +42,8 @@ def rounded(widget, fill, edge=EDGE, radius=12):
     return tint, stroke
 
 
-def text(value, size=14, color=MUTED, bold=False):
+def text(value, size=14, color=None, bold=False):
+    color = MUTED if color is None else color
     result = Label(text=value, font_name=FONT, font_size=f'{size}sp', color=color,
                    bold=bold, size_hint_y=None, halign='left', valign='middle')
     result.bind(width=lambda w, v: setattr(w, 'text_size', (v, None)),
@@ -63,7 +66,7 @@ class DialogAction(Button):
         fill = BLUE if self.style == 'primary' else BG if self.style == 'danger' else SURFACE
         self.tint.rgba = (*fill[:3], .45 if self.disabled else .75 if self.state == 'down' else 1)
         self.stroke.rgba = (.46, .29, .31, 1) if self.style == 'danger' else BLUE if self.style == 'primary' else EDGE
-        self.color = RED if self.style == 'danger' else INK
+        self.color = RED if self.style == 'danger' else (1,1,1,1) if self.style == 'primary' else INK
 
 
 class DialogField(TextInput):
@@ -74,6 +77,11 @@ class DialogField(TextInput):
                          background_color=(0, 0, 0, 0), foreground_color=INK,
                          hint_text_color=MUTED, cursor_color=CYAN, **kwargs)
         rounded(self, SURFACE)
+        self.foreground_color = theme.ink
+        self.hint_text_color = theme.muted
+        # TextInput glyphs inherit the final canvas-before tint.
+        with self.canvas.before:
+            Color(*theme.ink)
 
 
 class DurationChoice(BoxLayout):
@@ -99,12 +107,21 @@ class CenterButton(LocateButton):
 
 
 def show_follow(app):
+    global BG, SURFACE, EDGE, INK, MUTED, CYAN, RED
+    BG, SURFACE, INK, MUTED = theme.surface, theme.background, theme.ink, theme.muted
+    EDGE = (.23,.28,.33,1) if theme.dark else (.85,.89,.95,1)
+    CYAN = (.35,.87,.96,1) if theme.dark else (.02,.40,.52,1)
+    RED = (1,.59,.59,1) if theme.dark else (.78,.12,.16,1)
+    existing = getattr(app, 'follow_popup', None)
+    if existing is not None:
+        return existing
     session = app.follow_session
     popup = ModalView(size_hint=(None, None), background='', background_color=(0,0,0,0),
                       overlay_color=(0,0,0,.55), auto_dismiss=False)
     root = BoxLayout(orientation='vertical', spacing=dp(18), padding=dp(24))
     rounded(root, BG, radius=24)
     popup.add_widget(root)
+    app.follow_popup = popup
     root.add_widget(text('Follow Me', 22, INK, True))
     accent = Widget(size_hint_y=None, height=dp(3))
     with accent.canvas:
@@ -118,7 +135,8 @@ def show_follow(app):
     body.bind(minimum_height=body.setter('height'))
     scroll.add_widget(body); root.add_widget(scroll)
     status_box = BoxLayout(size_hint_y=None, padding=[dp(12),dp(10)])
-    rounded(status_box, (.12,.21,.25,1), (.12,.21,.25,1), 10)
+    status_fill = (.12,.21,.25,1) if theme.dark else (.91,.96,.98,1)
+    rounded(status_box, status_fill, status_fill, 10)
     status = text(session.status if session else 'Sharing unavailable', 13, CYAN)
     status_box.add_widget(status)
     status.bind(height=lambda w,v: setattr(status_box,'height',v+dp(20)))
@@ -129,7 +147,7 @@ def show_follow(app):
         # Content determines height; long follower/link sections scroll on phones.
         popup.height = min(Window.height*.9, max(dp(260), body.height+dp(260)))
     body.bind(height=resize); Window.bind(size=resize); resize()
-    state = {'signature':None, 'minutes':None, 'link_minutes':None, 'entry':''}
+    state = {'signature':None, 'minutes':None, 'entry':''}
     guarded = []
     def action(caption, callback, style='secondary', enabled=lambda:True):
         item = DialogAction(caption, callback, style)
@@ -164,31 +182,39 @@ def show_follow(app):
         if not session: return
         status.text = session.status
         link = getattr(session,'link_session',None)
-        signature = (session.role, link and (link['session_id'],link['pin']),
+        signature = (session.role, link and (link['session_id'],link['key']),
                      getattr(session,'can_generate_link',False))
         if signature == state['signature']:
             update_buttons(); return
         state['signature'] = signature
         body.clear_widgets(); guarded.clear()
         body.add_widget(text('Share your live location and destination with people you trust. Updates pause when this app is in the background.'))
-        if link:
-            body.add_widget(text('Your 4-digit Follow Me code',14,INK,True))
-            body.add_widget(text(link['pin'],32,INK,True))
+        if session.role == 'follower':
+            body.add_widget(text('Following the host. Your route updates as their location changes.'))
+            body.add_widget(DialogAction('Stop Following',session.stop,'danger'))
+        elif link:
+            body.add_widget(text('Your private Follow Me link',14,INK,True))
             body.add_widget(DialogField(text=link['link'],readonly=True))
             body.add_widget(text('Expires at '+datetime.fromtimestamp(link['expires_at']).strftime('%H:%M'),12))
-            row(action('Copy Code',lambda:copy(link['pin'],'Code copied.')),
-                action('Share Code',lambda:send('Follow my route in EzMove: '+link['link']+' Code: '+link['pin'],'Share Follow Me code'),'primary'))
-            body.add_widget(text('Anyone with this code can see your location and destination until it expires or you stop sharing.',12))
+            row(action('Copy Link',lambda:copy(link['link'],'Private link copied.')),
+                action('Share Link',lambda:send('Follow my route in EzMove: '+link['link'],'Share private link'),'primary'))
+            body.add_widget(text('Anyone with this private link can see your location and destination until it expires or you stop sharing.',12))
             body.add_widget(DialogAction('Stop Sharing',session.stop_link,'danger'))
         else:
-            body.add_widget(text('Generate a 4-digit code to enter on the EzMove web app.'))
+            body.add_widget(text('Share one private link for the EzMove app and web viewer.'))
             choose_duration('minutes')
-            body.add_widget(action('Generate 4-digit Code',lambda:session.generate_link(state['minutes']),'primary',
-                lambda:state['minutes'] is not None and session.can_generate_link and not getattr(session,'pending_link_stop',None)))
+            body.add_widget(action('Generate Private Link',lambda:session.generate_link(state['minutes']),'primary',
+                lambda:state['minutes'] is not None))
             if not session.can_generate_link:
-                body.add_widget(text('Start a route to enable sharing.',12))
+                status.text = 'Choose a destination on Home and tap Start route before generating a private link.'
             if session.role:
                 body.add_widget(DialogAction('Stop Existing Mobile Session',session.stop,'danger'))
+            body.add_widget(text('Have a private link?',14,INK,True))
+            entry = DialogField(text=state['entry'],hint_text='Paste private sharing link')
+            entry.bind(text=lambda w,v: (state.update(entry=v),update_buttons()))
+            body.add_widget(entry)
+            body.add_widget(action('Follow Private Link',lambda:session.join(state['entry']),
+                enabled=lambda:bool(state['entry'].strip()) and not session.role and not getattr(session,'pending_stop',None)))
         update_buttons(); resize()
     if session:
         app.follow_dialog_refresh = refresh; refresh()
@@ -196,6 +222,8 @@ def show_follow(app):
         body.add_widget(text('Live sharing is not configured on this build. Center and normal navigation still work.'))
     def dismissed(*_):
         Window.unbind(size=resize)
+        if getattr(app,"follow_popup",None) is popup:
+            del app.follow_popup
         if getattr(app,'follow_dialog_refresh',None) == refresh:
             del app.follow_dialog_refresh
     popup.bind(on_dismiss=dismissed)

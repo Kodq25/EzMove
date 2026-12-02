@@ -18,8 +18,8 @@ Firebase directly; Circles and the API portals still use the FastAPI service.
    prefilled for this Firebase project. These are public client settings; never
    put a service-account key in the file.
 3. Enable Firebase Anonymous sign-in and deploy the Realtime Database rules and
-   Cloud Functions described in `../PythonApp/FIREBASE_FOLLOW.md`. Set the
-   Functions `FOLLOW_LINK_ORIGIN` parameter to this site's HTTPS origin.
+   private-link setup described in `../PythonApp/FIREBASE_FOLLOW.md`. Follow Me
+   uses direct database access and does not require Cloud Functions.
 4. Set `APP_LINK_DOMAIN` in Render to the same public Vercel HTTPS origin. Circle links
    then open `/circle/<circle_id>`. Redeploy Render after changing either value.
 5. For Circles, set `circles_api_url` in the private `PythonApp/config.json` to

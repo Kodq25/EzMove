@@ -45,6 +45,15 @@ class RulesTests(unittest.TestCase):
     def denied(self,call):
         with self.assertRaises(FollowError) as e:call()
         self.assertEqual(e.exception.status,403)
+    def test_private_link_destination_access(self):
+        data=self.host.call('POST','/link',{'minutes':5,'destination':{'latitude':5,'longitude':-1}})
+        self.guest.call('POST','/join',{'key':data['key']})
+        self.assertEqual(self.guest.request('GET','sessions/host/destination')['latitude'],5)
+        self.denied(lambda:self.stranger.request('GET','sessions/host/destination'))
+        self.denied(lambda:self.guest.request('PUT','sessions/host/destination',{'latitude':6,'longitude':0}))
+        self.host.call('DELETE','/session/host')
+        self.denied(lambda:self.guest.request('GET','sessions/host/destination'))
+
     def test_flow_and_permissions(self):
         s=self.create();self.join(s)
         self.denied(lambda:self.stranger.call('GET','/sessions/host'))

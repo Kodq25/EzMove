@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#102a43"><title>Follow a route · EzMove</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="/style.css">
@@ -10,13 +10,13 @@
 <body>
   <main id="join-card" class="card">
     <h1>Follow this route</h1>
-    <p>Enter the 4-digit Follow Me code shared with you to view the live route.</p>
-    <form id="pin-form">
-      <label for="pin">4-digit code</label>
-      <input id="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4}" maxlength="4" required aria-describedby="pin-error">
+    <p>Open or paste the private link shared with you to view the live route. Keep this link private.</p>
+    <form id="link-form">
+      <label for="private-link">Private sharing link</label>
+      <input id="private-link" type="text" autocomplete="off" spellcheck="false" required aria-describedby="link-error">
       <button type="submit">Join</button>
     </form>
-    <p id="pin-error" class="error" role="status"></p>
+    <p id="link-error" class="error" role="status"></p>
     <nav class="site-links" aria-label="EzMove account links">
       <a href="/api-portal/">Customer API portal</a>
       <a href="/admin">Administrator access</a>

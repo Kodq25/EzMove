@@ -161,7 +161,7 @@ Firebase project. For a new checkout/project:
 4. Rebuild the APK to include the configuration. Settings no longer exposes cloud
    sharing controls. Existing sync preferences are preserved; new installations
    default to Firestore sync disabled. Configuration alone does not enable
-   Firestore uploads. Follow Me uses a separate, explicit Generate 4-digit Code
+   Firestore uploads. Follow Me uses a separate, explicit Generate Private Link
    action and does not depend on the Firestore sync preference.
 
 The REST client uses Firebase ID tokens and refresh tokens, so Firestore security
@@ -252,11 +252,10 @@ rendering, and validate Firebase rules and ownership with two separate installs.
 
 The Route screen has **Center** for map centering and **Follow Me** for explicit
 location sharing. Mobile Follow Me shares through Firebase Realtime Database and
-anonymous Firebase Authentication. PIN-protected destination links use Firebase
-Cloud Functions and the web viewer reads live updates from Realtime Database.
-Configure the Firebase project, rules, Functions, and web app before use. See
-[Firebase setup and security](FIREBASE_FOLLOW.md). Firestore saved-place sync is
-separate. Follow Me no longer has a Render backend.
+anonymous Firebase Authentication. Long private links work in the app and web viewer
+without Cloud Functions or a Firebase billing-plan upgrade. Configure the database
+rules and web app before use. See [Firebase setup and security](FIREBASE_FOLLOW.md).
+Firestore saved-place sync is separate. Follow Me does not use Render.
 
 ## Circle safety and sponsored pins
 

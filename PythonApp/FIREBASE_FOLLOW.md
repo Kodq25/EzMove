@@ -1,76 +1,32 @@
-# Firebase Follow Me
+# Firebase Follow Me private links
 
-Follow Me now uses the same Firebase project for mobile location updates,
-four-digit web codes, and the Vercel viewer. Firebase Cloud Functions securely
-create and resolve codes, while Realtime Database stores live locations. The
-Vercel viewer does not call the Render API. Firestore remains separate for
-saved-place sync. Old Render link URLs and PINs are not transferred.
+Android and web use Firebase Anonymous Authentication and Realtime Database directly.
+Follow Me does not require Cloud Functions, Render, or a billing-plan upgrade.
 
-## Set up the Firebase project
+## Setup
 
-1. Keep Firebase Anonymous sign-in enabled for the mobile app and web viewer.
-2. Confirm Realtime Database is enabled for project `ezmove-b6da2` and its URL
-   matches `firebase.database_url` in the mobile app's private
-   `PythonApp/config.json`.
-3. Publish `PythonApp/database.rules.json` to **Realtime Database > Rules**.
-   The root denies access to all other paths. If the database serves another
-   app, merge that app's rules without adding a permissive root read/write.
-4. In `web-app/firebase-config.js`, fill in the Firebase Web App settings
-   (`apiKey`, `authDomain`, `projectId`, `appId`, and `databaseURL`) from
-   Firebase Console > Project settings > Your apps. These are public client
-   settings; never put a service-account/private key in this file.
-5. Deploy the trusted PIN functions from the repository root:
+1. Enable Anonymous Authentication and configure the existing mobile and web Firebase client settings.
+2. Deploy `PythonApp/database.rules.json` with `npx firebase-tools deploy --only database --project ezmove-b6da2`.
+3. Deploy `web-app` to the existing Vercel site at `https://ezmovegh.vercel.app`.
+4. Install the rebuilt Android APK. Start a route, open Follow Me, choose a duration, and generate a private link.
 
-   ```powershell
-   cd functions
-   npm install
-   cd ..
-   firebase deploy --only database,functions --project ezmove-b6da2
-   ```
+## Sharing and access
 
-   At deploy time, set the Functions parameter `FOLLOW_LINK_ORIGIN` to the
-   Vercel site's HTTPS origin, such as `https://ezmovegh.vercel.app`.
-   `functions/index.js` defaults to that origin if the parameter is not set.
-6. Deploy the repository's `web-app` service on Vercel. Test a new Follow Me
-   link only after the database rules, Functions, web config, and Vercel page
-   are deployed.
+The host generates a cryptographically random 128-bit secret locally, encoded as 22 URL-safe characters.
+The link is `https://ezmovegh.vercel.app/join#<secret>`. Its fragment is not sent in HTTP requests.
+Keep the whole link private: anyone who receives it can join until it expires or sharing stops.
+The Android app accepts the pasted link in Follow Me. The web viewer pre-fills it and asks the visitor to join.
+Opening the link in Android's browser works too; automatic Android app-link interception is not configured.
 
-Cloud Functions deployment requires the Firebase **Blaze** plan, which links a
-Cloud Billing account to the project. The Firebase documentation recommends
-budget alerts and spend caps. The project owner must decide whether to enable
-billing; this repository change does not change the Firebase plan. Firebase
-documents the requirement and billing controls in its [Cloud Functions guide](https://firebase.google.com/docs/functions/) and [billing FAQ](https://firebase.google.com/docs/functions/faq-and-troubleshooting).
+Authenticated clients can read only an exact invitation, never list invitations. Membership requires the matching secret.
+Members can read the host's destination and fresh location, but cannot read the secret or change the host's data.
+Stop Following removes membership. Stop Sharing deletes the session and invitation. Expiry is enforced by database rules.
+The viewer's GPS is used locally for routing; it is not published to the host in this flow.
+Location uploads require a recent fix accurate to 50 metres, and pause when the host app is in the background.
+The active-route requirement remains. Ending navigation ends sharing.
+Old four-digit PINs and Cloud Functions links are not compatible; create a new private link.
 
-## Link behavior
+## Verification
 
-- The mobile host creates a web code only during an active navigation route and
-  confirms sharing consent. Firebase Functions generate a session ID and reserve
-  a unique four-digit code while that session is active. The code is stored as a
-  salted scrypt hash; its lookup index is not readable by clients.
-- The viewer signs in anonymously and verifies the PIN through a callable
-  Firebase Function. The viewer can open `/join` and enter only the code; the
-  function resolves it to the active session and grants that UID membership.
-  The web client then reads the destination and live participants from
-  Realtime Database, polling for updates while the page is open.
-- The host alone updates the destination or ends the link. Authenticated members
-  can publish only their own location. Database rules validate coordinates,
-  accuracy, timestamps, membership, and expiry; PIN hashes and attempt counts
-  cannot be read by clients.
-- Links expire after 5–120 minutes. Code attempts are limited per Firebase UID
-  and request IP, and host link creation is rate-limited by Firebase UID. The viewer requests GPS permission
-  before publishing its own location. Stop Following removes that viewer's
-  current location.
-- The functions use Firebase Admin credentials provided by the trusted runtime;
-  do not create or upload a service-account key for the mobile app, web app, or
-  Git repository.
-
-## Existing mobile sessions
-
-The rules continue to cover `followV1/sessions` and `followV1/invites` used by
-older installed app versions. New shares from the updated Follow Me screen use
-the four-digit web-code flow. Rebuild/install the APK after updating the app;
-publishing to GitHub does not update an APK already installed on a phone.
-
-The database client API key cannot deploy rules. Publishing rules requires a
-Firebase administrator login. Firebase CLI users can deploy database rules
-with `firebase deploy --only database --project ezmove-b6da2`.
+Run the app unit tests from `PythonApp` and `tests/firebase_rules_check.py` against the Firebase Database emulator.
+`tools/verify_firebase_follow.py --live` uses disposable identities and cleans them up after the explicit live check.

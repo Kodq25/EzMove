@@ -1,9 +1,9 @@
 const config = window.EZMOVE_FIREBASE_CONFIG;
-const pathParts = location.pathname.split('/').filter(Boolean);
-const requestedSessionId = decodeURIComponent((pathParts.length > 1 ? pathParts.at(-1) : '') || new URLSearchParams(location.search).get('session') || '');
+const initialKey = location.hash.slice(1);
+if (initialKey) history.replaceState(null, '', location.pathname);
 let sessionId = '';
-const pinForm = document.querySelector('#pin-form');
-const pinError = document.querySelector('#pin-error');
+const pinForm = document.querySelector('#link-form');
+const pinError = document.querySelector('#link-error');
 const joinCard = document.querySelector('#join-card');
 const mapScreen = document.querySelector('#map-screen');
 const summary = document.querySelector('#summary');
@@ -56,22 +56,6 @@ async function authenticate() {
   sessionStorage.setItem('ezmove-follow-auth', JSON.stringify(state));
   return state;
 }
-async function callFunction(name, data) {
-  authState = await authenticate();
-  const url = `https://${config.functionsRegion || 'us-central1'}-${config.projectId}.cloudfunctions.net/${name}`;
-  const response = await fetch(url, { method: 'POST', headers: {
-    Authorization: `Bearer ${authState.idToken}`, 'Content-Type': 'application/json',
-  }, body: JSON.stringify({ data }) });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const code = body.error?.status;
-    if (code === 'PERMISSION_DENIED') throw new Error('Invalid code.');
-    if (code === 'NOT_FOUND') throw new Error('That code is invalid or has expired. Check it and try again.');
-    if (code === 'RESOURCE_EXHAUSTED') throw new Error(body.error?.message || 'Too many attempts. Ask the host to create a new link.');
-    throw new Error(body.error?.message || 'Unable to join right now. Please try again.');
-  }
-  return body.result ?? body.data;
-}
 function databaseUrl(path) {
   const base = config.databaseURL.replace(/\/$/, '');
   return endpoint(`${base}/${path}.json`, { auth: authState.idToken });
@@ -90,9 +74,13 @@ function markerIcon(kind) { return L.divIcon({ className: '', html: `<div class=
 
 pinForm.addEventListener('submit', async event => {
   event.preventDefault(); pinError.textContent = '';
-  const pin = document.querySelector('#pin').value;
-  if (!/^[0-9]{4}$/.test(pin) || (requestedSessionId && !/^[a-f0-9]{36}$/.test(requestedSessionId))) {
-    pinError.textContent = 'Enter the 4-digit sharing code.'; return;
+  let key = document.querySelector('#private-link').value.trim();
+  if (key.startsWith('https://')) {
+    try { const url = new URL(key); key = url.origin === location.origin && url.pathname === '/join' ? url.hash.slice(1) : ''; }
+    catch (_) { key = ''; }
+  }
+  if (!/^[A-Za-z0-9_-]{22}$/.test(key)) {
+    pinError.textContent = 'Paste the complete private sharing link.'; return;
   }
   if (!firebaseReady()) {
     pinError.textContent = 'The Firebase web app is not configured yet. Ask the site owner to add its Firebase web config.'; return;
@@ -100,18 +88,23 @@ pinForm.addEventListener('submit', async event => {
   pinError.textContent = 'Connecting to EzMove…';
   try {
     authState = await authenticate();
-    const state = await callFunction('verifyFollowLink', {
-      ...(requestedSessionId ? { session_id: requestedSessionId } : {}), pin,
-    });
-    sessionId = state.session_id;
-    destination = state.destination;
+    const invite = await databaseRequest('GET', `followV1/invites/${key}`);
+    if (!invite || invite.expires <= Date.now()) throw new Error('This private link has expired.');
+    sessionId = invite.host;
+    if (sessionId === authState.uid) throw new Error('You cannot follow yourself.');
     participantId = authState.uid;
+    await databaseRequest('PUT', `followV1/sessions/${sessionId}/members/${participantId}`, {key, seen:{'.sv':'timestamp'}});
+    destination = await databaseRequest('GET', `followV1/sessions/${sessionId}/destination`);
+    if (!destination) throw new Error('This session has no shared route destination.');
     joinCard.hidden = true; mapScreen.hidden = false;
     startMap();
   } catch (error) { pinError.textContent = error.message; }
 });
 
+document.querySelector('#private-link').value = initialKey ? location.origin+'/join#'+initialKey : '';
+
 function startMap() {
+  selfMarker = null; destinationMarker = null; accuracyRing = null; routeLine = null; lastRouteOrigin = null; otherMarkers.clear(); routeSummary = '';
   map = L.map('map').setView([destination.latitude, destination.longitude], 14);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
   destinationMarker = L.marker([destination.latitude, destination.longitude]).addTo(map)
@@ -126,15 +119,22 @@ function startMap() {
 }
 async function refreshState() {
   try {
-    const [meta, nextDestination, participants] = await Promise.all([
-      databaseRequest('GET', `followV1/links/${sessionId}/meta`),
-      databaseRequest('GET', `followV1/links/${sessionId}/destination`),
-      databaseRequest('GET', `followV1/links/${sessionId}/participants`),
+    await databaseRequest('PATCH', `followV1/sessions/${sessionId}/members/${participantId}`, {seen:{'.sv':'timestamp'}});
+    const [meta, nextDestination] = await Promise.all([
+      databaseRequest('GET', `followV1/sessions/${sessionId}/meta`),
+      databaseRequest('GET', `followV1/sessions/${sessionId}/destination`),
     ]);
-    const state = { meta, destination: nextDestination, participants };
-    if (!meta || meta.expires <= Date.now()) { setMessage('This sharing session has ended.'); return; }
+    if (!meta || meta.expires <= Date.now()) throw new Error('This sharing session has ended.');
+    let host = null;
+    try { host = await databaseRequest('GET', `followV1/sessions/${sessionId}/location`); }
+    catch (_) { await databaseRequest('GET', `followV1/sessions/${sessionId}/meta`); }
+    const state = { meta, destination:nextDestination, participants: host ? {host:{...host,role:'host'}} : {} };
     updateLocations(state);
-  } catch (error) { setMessage(error.message); }
+  } catch (error) {
+    for (const marker of otherMarkers.values()) map.removeLayer(marker);
+    otherMarkers.clear();
+    setMessage(error.message);
+  }
 }
 function updateLocations(state) {
   if (state.destination && (state.destination.latitude !== destination.latitude || state.destination.longitude !== destination.longitude)) {
@@ -171,13 +171,6 @@ async function onPosition(position) {
   currentAccuracy = accuracy;
   setMessage(accuracy <= 50 ? `Your GPS accuracy is about ${Math.round(accuracy)} m.` : `GPS accuracy is ${Math.round(accuracy)} m; waiting for a better fix.`);
   if (accuracy <= 50) {
-    const now = Date.now();
-    if (now - lastSent >= 5000) {
-      lastSent = now;
-      databaseRequest('PUT', `followV1/links/${sessionId}/participants/${participantId}`, {
-        role: 'follower', latitude, longitude, accuracy, updated: { '.sv': 'timestamp' },
-      }).catch(error => setMessage(error.message));
-    }
     if (!lastRouteOrigin || map.distance(here, lastRouteOrigin) >= 20) { lastRouteOrigin = here; requestRoute(latitude, longitude); }
   }
 }
@@ -196,7 +189,7 @@ async function requestRoute(lat, lon) {
 document.querySelector('#stop').addEventListener('click', async () => {
   if (refreshTimer) clearInterval(refreshTimer);
   if (watchId !== undefined) navigator.geolocation.clearWatch(watchId);
-  try { if (participantId) await databaseRequest('DELETE', `followV1/links/${sessionId}/participants/${participantId}`); } catch (_) {}
+  try { if (participantId) await databaseRequest('DELETE', `followV1/sessions/${sessionId}/members/${participantId}`); } catch (_) {}
   if (map) map.remove();
   mapScreen.hidden = true; joinCard.hidden = false;
   pinForm.reset(); setMessage('');

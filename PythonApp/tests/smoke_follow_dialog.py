@@ -8,6 +8,7 @@ from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.uix.widget import Widget
+from navapp.ui.theme import theme
 from navapp.ui.follow import show_follow, DialogAction, DialogField, DurationChoice
 
 class Check(App):
@@ -22,35 +23,42 @@ class Check(App):
     def on_start(self):
         Clock.schedule_once(self.open_dialog,.5)
     def open_dialog(self,*_):
+        theme.select("light")
         self.popup=show_follow(self)
+        assert show_follow(self) is self.popup
         Clock.schedule_once(self.initial,1.0)
     def buttons(self):
         return {w.text:w for w in self.popup.walk() if isinstance(w,DialogAction)}
     def initial(self,*_):
         try:
             self.popup.export_to_png(str(Path(__file__).resolve().parents[1]/'bin/follow-dialog-generate.png'))
-            b=self.buttons();assert b['Generate 4-digit Code'].disabled
-            b['60 min'].dispatch('on_release');assert not b['Generate 4-digit Code'].disabled
-            b['Generate 4-digit Code'].dispatch('on_release');self.follow_session.generate_link.assert_called_once_with(60)
-            self.follow_session.busy=True;self.follow_dialog_refresh();assert b['Generate 4-digit Code'].disabled
+            assert len([w for w in self.popup.walk() if isinstance(w,DurationChoice)]) == 1
+            b=self.buttons();assert b['Generate Private Link'].disabled
+            b['60 min'].dispatch('on_release');assert not b['Generate Private Link'].disabled
+            b['Generate Private Link'].dispatch('on_release');self.follow_session.generate_link.assert_called_once_with(60)
+            self.follow_session.busy=True;self.follow_dialog_refresh();assert b['Generate Private Link'].disabled
             self.follow_session.busy=False
-            self.follow_session.link_session=dict(session_id='test',pin='1234',link='https://example.com/join',expires_at=2000000000)
+            self.follow_session.link_session=dict(session_id='test',key='a'*22,link='https://example.com/join',expires_at=2000000000)
             self.follow_session.status='Waiting for accurate GPS';self.follow_dialog_refresh()
             Clock.schedule_once(self.host,.5)
         except BaseException as e:self.finish(e)
     def host(self,*_):
         try:
-            b=self.buttons();assert {'Copy Code','Share Code','Stop Sharing','Close'} <= b.keys()
+            b=self.buttons();assert {'Copy Link','Share Link','Stop Sharing','Close'} <= b.keys()
             assert b['Stop Sharing'].style=='danger'
             self.popup.export_to_png(str(Path(__file__).resolve().parents[1]/'bin/follow-dialog-host.png'))
             b['Stop Sharing'].dispatch('on_release');self.follow_session.stop_link.assert_called_once()
             self.follow_session.link_session=None
             self.follow_session.can_generate_link=False;self.follow_dialog_refresh()
-            assert self.buttons()['Generate 4-digit Code'].disabled
+            assert not self.buttons()['Generate Private Link'].disabled
             self.follow_session.can_generate_link=True;self.follow_dialog_refresh()
             self.follow_session.pending_link_stop=True;self.follow_dialog_refresh()
-            assert self.buttons()['Generate 4-digit Code'].disabled
+            assert not self.buttons()['Generate Private Link'].disabled
             assert 'Generate Key' not in self.buttons()
+            entry=next(w for w in self.popup.walk() if isinstance(w,DialogField))
+            entry.text='https://ezmovegh.vercel.app/join#'+'a'*22
+            self.buttons()['Follow Private Link'].dispatch('on_release')
+            self.follow_session.join.assert_called_once_with('https://ezmovegh.vercel.app/join#'+'a'*22)
             Window.size=(320,568)
             Clock.schedule_once(self.small,.5)
         except BaseException as e:self.finish(e)
@@ -60,6 +68,8 @@ class Check(App):
             assert not self.buttons()['Close'].disabled
             self.popup.export_to_png(str(Path(__file__).resolve().parents[1]/'bin/follow-dialog-small.png'))
             self.popup.dismiss();assert not hasattr(self,'follow_dialog_refresh')
+            theme.select('dark');self.popup=show_follow(self)
+            self.popup.dismiss()
             print('FOLLOW_UI_OK: duration selection, callbacks, busy state, PIN actions, active route requirement, pending stop, small screen, cleanup')
             self.finish()
         except BaseException as e:self.finish(e)

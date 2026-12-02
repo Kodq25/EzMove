@@ -69,6 +69,43 @@ class FollowControllerTests(unittest.TestCase):
         self.c.generate();self.assertTrue(started.wait(1));self.c.stop();release.set();self.drain()
         self.assertIsNone(self.c.role);self.client.call.assert_called_with('DELETE','/sessions/new')
 
+    def test_private_link_join_extracts_secret(self):
+        self.client.call.return_value={'id':'host','expires_at':2000}
+        self.c.join('https://ezmovegh.vercel.app/join#'+'a'*22);self.drain()
+        self.client.call.assert_called_once_with('POST','/join',{'key':'a'*22})
+        self.assertEqual(self.c.role,'follower')
+
+    def test_reject_pin(self):
+        self.c.join('0123')
+        self.client.call.assert_not_called()
+        self.assertIn('private sharing link',self.c.status)
+
+    def test_link_upload_clears_waiting_status(self):
+        self.c.link_client=Mock();self.c.link_client.call.return_value={}
+        self.vm.route=object();self.vm.session_id='route';self.vm.destination=Point(5,-1)
+        self.c.link_session={'session_id':'abc','expires_at':2000,'destination':{'latitude':5,'longitude':-1}}
+        self.c.on_fix(Fix(Point(5,-1),accuracy=100));self.c.tick()
+        self.assertIn('accuracy',self.c.status)
+        self.c.link_client.call.assert_not_called()
+        self.c.on_fix(Fix(Point(5,-1),accuracy=5));self.c.tick();self.drain()
+        self.assertEqual(self.c.status,'Sharing live location')
+        self.now+=16;self.c.tick()
+        self.assertIn('out of date',self.c.status)
+
+
+    def test_generate_without_route_explains_next_step(self):
+        self.c.link_client=Mock()
+        self.c.generate_link(30)
+        self.assertIn('Start route',self.c.status)
+        self.c.link_client.call.assert_not_called()
+
+    def test_generate_during_pending_stop_explains_wait(self):
+        self.c.link_client=Mock();self.c.pending_link_stop='previous'
+        self.c.generate_link(30)
+        self.assertIn('previous session',self.c.status)
+        self.c.link_client.call.assert_not_called()
+
+
 class DynamicRouteTests(unittest.TestCase):
     def test_dynamic_route_not_persisted(self):
         store=Mock();store.device={};vm=MapViewModel(store,Mock(),Mock(),lambda fn:fn());self.addCleanup(vm.close)

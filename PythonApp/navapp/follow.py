@@ -1,5 +1,7 @@
 ﻿"""UI-thread controller for foreground-only sharing and dynamic routing."""
 import time
+import re
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from .follow_errors import FollowError
 from .models import Point
@@ -75,10 +77,13 @@ class FollowController:
         self.notify()
 
     def join(self,key):
-        if self.role or self.busy or self.pending_stop: return
+        if self.role or self.link_session or self.busy or self.pending_stop: return
         key=key.strip()
-        if len(key)!=22:
-            self.status='Enter the full 22-character key.';self.notify();return
+        if key.startswith('https://'):
+            parsed=urlsplit(key)
+            key=parsed.fragment if parsed.hostname == 'ezmovegh.vercel.app' and parsed.path == '/join' else ''
+        if not re.fullmatch(r'[A-Za-z0-9_-]{22}',key):
+            self.status='Paste the complete private sharing link.';self.notify();return
         self.status='Connecting…'
         def complete(data):
             self.vm.end_navigation()
@@ -95,16 +100,21 @@ class FollowController:
                     self.vm.session_id and not self.vm.preview and not self.vm.dynamic)
 
     def generate_link(self,minutes=30):
-        if not self.link_client or self.link_session or self.busy: return
+        if self.busy or self.link_session: return
+        if not self.link_client:
+            self.status='Sharing is not configured on this build.';self.notify();return
+        if self.pending_link_stop or self.pending_stop:
+            self.status='Finishing the previous session. Please try again shortly.';self.notify();return
         if not self.can_generate_link:
-            self.status='Start an active navigation route before creating a link.';self.notify();return
+            self.status='Choose a destination on Home and tap Start route, then generate your private link.';self.notify();return
         destination=self.vm.destination
-        self.status='Creating destination link…';self.notify()
+        self.status='Creating destination link?';self.notify()
         def complete(data):
-            self.link_session={'session_id':data['session_id'],'pin':data['pin'],
+            self.link_session={'session_id':data['session_id'],'key':data['key'],
                                'link':data['link'],'expires_at':data['expires_at'],
                                'destination':data['destination']}
-            self.status='Destination link ready';self.notify()
+            self.status='Private link ready';self.notify()
+            self.tick()
         self.job(lambda:self.link_client.call('POST','/link',{
             'destination':{'latitude':destination.latitude,'longitude':destination.longitude},
             'minutes':minutes}),complete)
@@ -116,6 +126,15 @@ class FollowController:
         self.pending_link_stop=sid
         self.status='Stopping link sharing…';self.notify()
         if not defer and not self.busy: self.tick()
+
+    def location_wait_reason(self):
+        if not self.fix:
+            return 'Waiting for a fresh device location'
+        if not 0 <= self.clock()-self.fix_time <= 15:
+            return 'Location is out of date; waiting for an update'
+        if self.fix.accuracy > 50:
+            return f'Improving location accuracy ({self.fix.accuracy:.0f} m; needs 50 m or better)'
+        return None
 
     def on_fix(self,fix):
         self.fix,self.fix_time=fix,self.clock()
@@ -214,9 +233,11 @@ class FollowController:
             needs_destination=bool(destination and (
                 destination.latitude!=link['destination']['latitude'] or
                 destination.longitude!=link['destination']['longitude']))
-            has_fix=bool(fix and fix.accuracy<=50 and now-captured<=15 and now-self.last_link_upload>=5)
+            wait_reason=self.location_wait_reason()
+            if wait_reason:
+                self.status=wait_reason;self.notify()
+            has_fix=bool(not wait_reason and now-self.last_link_upload>=5)
             if needs_destination or has_fix:
-                if has_fix: self.last_link_upload=now
                 def upload():
                     if self.link_session is not link or self.paused: return {}
                     updated={}
@@ -230,6 +251,9 @@ class FollowController:
                             'longitude':fix.point.longitude,'accuracy':fix.accuracy,'timestamp':captured})
                     return updated
                 def uploaded(data):
+                    if has_fix and self.link_session is link and not self.paused:
+                        self.last_link_upload=now
+                        self.status='Sharing live location';self.notify()
                     if data.get('_link_destination') and self.link_session is link:
                         link['destination']=data['_link_destination']
                 self.job(upload,uploaded)
@@ -280,7 +304,7 @@ class FollowController:
             location=data.get('location')
             if role=='host':
                 if data.get('key'): self.key=data['key']
-                self.status='Sharing · '+str(sum(f['connected'] for f in self.followers))+' connected' if location else 'Waiting for accurate GPS'
+                self.status='Sharing · '+str(sum(f['connected'] for f in self.followers))+' connected' if location else self.location_wait_reason() or 'Waiting for location upload'
             elif location and 0<=self.clock()-location['updated']<=20 and location['accuracy']<=50:
                 self.target=Point(location['latitude'],location['longitude'])
                 self.target_seen=location['updated']

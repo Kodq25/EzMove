@@ -32,3 +32,18 @@ class RealtimeTransportTests(unittest.TestCase):
         client=self.client(); client.request=Mock()
         with self.assertRaises(FollowError):client.call('PUT','/sessions/host/location',{'captured_at':900})
         client.request.assert_not_called()
+
+    def test_private_link_creation_uses_database(self):
+        client=self.client();client.request=Mock(return_value=None)
+        result=client.call('POST','/link',{'minutes':30,'destination':{'latitude':5,'longitude':-1}})
+        self.assertRegex(result['key'],r'^[A-Za-z0-9_-]{22}$')
+        self.assertEqual(result['link'],'https://ezmovegh.vercel.app/join#'+result['key'])
+        saved=client.request.call_args_list[1].args[2]
+        self.assertEqual(saved['destination'],{'latitude':5,'longitude':-1})
+
+    def test_private_link_join_uses_invitation(self):
+        client=self.client();client.auth.uid='guest'
+        client.request=Mock(side_effect=[{'host':'host','expires':2000000},None])
+        result=client.call('POST','/join',{'key':'a'*22})
+        self.assertEqual(result['id'],'host')
+        self.assertEqual(client.request.call_args.args[1],'sessions/host/members/guest')

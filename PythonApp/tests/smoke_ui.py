@@ -47,7 +47,7 @@ class SmokeApp(NavApp):
                         generate_link=lambda *_:None, stop_link=lambda:None, stop=lambda:None)
                     popup=show_follow(self)
                     texts=[getattr(widget,'text','') for widget in popup.walk()]
-                    assert 'Generate 4-digit Code' in texts
+                    assert ('Stop Following' if role == 'follower' else 'Generate Private Link') in texts
                     popup.dismiss()
             finally:
                 self.follow_session=original_follow
