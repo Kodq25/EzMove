@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <title>EzMove API Portal</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <a class="brand" href="index.html"><span class="brand-mark">E</span> EzMove <span>API</span></a>
+    <p class="eyebrow">CUSTOMER PORTAL</p>
+    <h1>Manage your navigation API</h1>
+    <p class="muted">Enter an API key provided by your EzMove administrator to view usage and manage keys.</p>
+    <form id="login-form">
+      <label for="api-key">API key</label>
+      <input id="api-key" name="api-key" type="password" autocomplete="off" placeholder="ezm_live_…" required>
+      <button class="primary full" type="submit">Continue</button>
+      <p id="login-error" class="error" role="alert" hidden></p>
+    </form>
+    <p class="fine-print">Your key stays in this browser and is sent only to the EzMove API over HTTPS.</p>
+  </main>
+</body>
+</html>

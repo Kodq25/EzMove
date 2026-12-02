@@ -5,6 +5,7 @@
   <meta name="theme-color" content="#102a43"><title>Follow a route · EzMove</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/links.css">
 </head>
 <body>
   <main id="join-card" class="card">
@@ -16,6 +17,10 @@
       <button type="submit">Join</button>
     </form>
     <p id="pin-error" class="error" role="status"></p>
+    <nav class="site-links" aria-label="EzMove account links">
+      <a href="/api-portal/">Customer API portal</a>
+      <a href="/admin">Administrator access</a>
+    </nav>
   </main>
   <section id="map-screen" hidden aria-label="Live route map">
     <div id="map"></div>

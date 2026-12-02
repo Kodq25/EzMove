@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <title>Dashboard · EzMove API</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="dashboard.html"><span class="brand-mark">E</span> EzMove <span>API</span></a>
+    <button id="logout" class="quiet-button">Sign out</button>
+  </header>
+  <main class="content">
+    <section class="welcome">
+      <div><p class="eyebrow">CUSTOMER PORTAL</p><h1 id="customer-name">Loading account…</h1><p id="customer-meta" class="muted"></p></div>
+      <span id="tier" class="tier">Free tier</span>
+    </section>
+    <section class="summary-grid" aria-label="Usage summary">
+      <article class="summary-card"><span class="muted">Requests in selected period</span><strong id="total-requests">—</strong></article>
+      <article class="summary-card"><span class="muted">Requests per minute</span><strong id="rate-limit">—</strong></article>
+      <article class="summary-card"><span class="muted">Daily quota</span><strong id="daily-quota">Unlimited</strong></article>
+    </section>
+    <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">CREDENTIALS</p><h2>API keys</h2></div><button id="new-key" class="primary">Generate new key</button></div>
+      <p class="muted">Full keys are shown only once when created. Keep them private.</p>
+      <div id="keys-list" class="key-list"><p class="muted">Loading keys…</p></div>
+    </section>
+    <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">ACTIVITY</p><h2>API usage</h2></div>
+        <label class="period-label" for="period">Period<select id="period"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+      </div>
+      <div class="usage-layout"><div><h3>Requests by day</h3><div id="daily-usage" class="daily-list"></div></div><div><h3>By endpoint</h3><div id="endpoint-usage" class="endpoint-list"></div></div></div>
+    </section>
+    <p id="dashboard-error" class="error" role="alert" hidden></p>
+  </main>
+  <dialog id="new-key-dialog" class="key-dialog">
+    <p class="eyebrow">COPY THIS KEY NOW</p><h2>Your new API key</h2>
+    <p class="muted">EzMove cannot show this full key again after you close this window.</p>
+    <div class="copy-row"><code id="new-key-value"></code><button id="copy-key" class="secondary">Copy</button></div>
+    <button id="close-key-dialog" class="primary full">Done</button>
+  </dialog>
+</body>
+</html>

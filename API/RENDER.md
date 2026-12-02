@@ -19,6 +19,10 @@ The Blueprint generates `NAVAPI_KEY` privately. Never put that service key in th
 APK. Follow Me uses Firebase ID tokens, not this service key. No Firebase client
 API key, service-account key, Android signing key or `config.json` is uploaded.
 The app's existing Firebase anonymous sign-in must be enabled.
+The Blueprint also generates a separate `ADMIN_API_KEY`; use it only from a
+trusted admin machine when creating customer accounts. Customer records and
+usage use the same temporary SQLite path as sharing in this Free setup, so they
+are lost on restart. Configure persistent storage before onboarding customers.
 
 If creating a Web Service manually:
 
@@ -31,6 +35,7 @@ If creating a Web Service manually:
 | Health check | `/health` |
 | Python version | `PYTHON_VERSION=3.12.12` |
 | Service key | `NAVAPI_KEY`: random secret, at least 32 characters |
+| Admin key | `ADMIN_API_KEY`: separate random secret, at least 32 characters |
 | Firebase project | `NAVAPI_FIREBASE_PROJECT`: your project ID |
 | Instance plan | Free (no persistent disk) |
 | Sharing DB | `NAVAPI_SHARING_DB=/tmp/sharing.db` |

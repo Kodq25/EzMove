@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <title>EzMove Admin</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/admin.css">
+  <script defer src="/admin.js"></script>
+</head>
+<body class="admin-page">
+  <header class="admin-topbar"><a href="/join" class="admin-brand">EzMove <span>ADMIN</span></a><button id="admin-logout" class="admin-secondary" hidden>Sign out</button></header>
+  <main class="admin-main">
+    <section id="admin-login" class="admin-card admin-login">
+      <p class="admin-eyebrow">RESTRICTED ACCESS</p><h1>Administrator sign in</h1>
+      <p>Enter the admin PIN to manage customer API accounts.</p>
+      <form id="admin-pin-form"><label for="admin-pin">Admin PIN</label><input id="admin-pin" type="password" autocomplete="current-password" required><button class="admin-primary" type="submit">Open admin portal</button></form>
+      <p id="admin-login-error" class="admin-error" role="alert" hidden></p>
+    </section>
+    <section id="admin-portal" hidden>
+      <div class="admin-heading"><div><p class="admin-eyebrow">EZMOVE API</p><h1>Customer accounts</h1><p>Manage customer access and issue API keys.</p></div><button id="refresh-customers" class="admin-secondary">Refresh</button></div>
+      <section class="admin-card">
+        <h2>Create a customer</h2>
+        <form id="create-customer-form" class="admin-create-form">
+          <label>Business name<input name="name" maxlength="200" required></label>
+          <label>Contact email<input name="contact_email" type="email" maxlength="254" required></label>
+          <label>Tier<select name="tier"><option value="free">Free</option></select></label>
+          <button class="admin-primary" type="submit">Create account</button>
+        </form>
+        <p id="create-error" class="admin-error" role="alert" hidden></p>
+      </section>
+      <section class="admin-card">
+        <div class="admin-table-heading"><div><h2>Customers</h2><p>Changing a customer's status disables or restores all of its keys.</p></div><span id="customer-count" class="admin-count"></span></div>
+        <p id="list-error" class="admin-error" role="alert" hidden></p>
+        <div class="admin-table-wrap"><table><thead><tr><th>Business</th><th>Contact</th><th>Tier</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody id="customers-body"></tbody></table></div>
+      </section>
+    </section>
+  </main>
+  <dialog id="initial-key-dialog" class="admin-dialog">
+    <p class="admin-eyebrow">SEND THIS KEY TO THE CUSTOMER</p><h2>Customer API key</h2>
+    <p>This full key is shown once. Copy it now and send it to the customer through a private channel.</p>
+    <div class="admin-key-row"><code id="initial-key-value"></code><button id="copy-initial-key" class="admin-secondary">Copy</button></div>
+    <button id="close-initial-key" class="admin-primary">Done</button>
+  </dialog>
+</body>
+</html>

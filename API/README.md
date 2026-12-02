@@ -11,12 +11,13 @@ server Follow Me endpoints require Firebase Authentication project configuration
 python -m venv API/.venv
 API/.venv/Scripts/python.exe -m pip install -r API/requirements.lock.txt
 $env:NAVAPI_KEY = (& API/.venv/Scripts/python.exe -c "import secrets; print(secrets.token_urlsafe(32))")
+$env:ADMIN_API_KEY = (& API/.venv/Scripts/python.exe -c "import secrets; print(secrets.token_urlsafe(32))")
 ./API/start.ps1
 ```
 
 Keep that PowerShell session open. Visit http://127.0.0.1:8000/docs and use
-**Authorize** with your `NAVAPI_KEY`. The server never prints the key. Generate a
-persistent secret through your deployment secret manager when deploying.
+**Authorize** with your `NAVAPI_KEY`. The server never prints either secret.
+`ADMIN_API_KEY` is separate and must only be used for customer administration.
 Docs and `/health` are public. Navigation endpoints (`/v1/routes`, `/v1/geocode`,
 `/v1/reverse`) require `X-API-Key`. The separate `/v1/follow` endpoints require
 a Firebase ID token in `Authorization: Bearer ...`, not that shared key.
@@ -52,6 +53,8 @@ Invoke-RestMethod 'http://127.0.0.1:8000/v1/geocode?q=Anaji' -Headers @{'X-API-K
 ## Configuration and deployment limits
 
 - `NAVAPI_KEY`: required random server secret, minimum 32 characters.
+- `ADMIN_API_KEY`: required by `API/start.ps1`, separate random admin secret, minimum 32 characters. Admin routes return 503 if it is not set when Uvicorn is run directly.
+- `NAVAPI_DATABASE`: SQLite file for customer accounts, keys, and usage. Defaults to the sharing database path; use persistent storage for production.
 - `NAVAPI_ROUTING_URL`: HTTPS OSRM-compatible base URL.
 - `NAVAPI_GEOCODING_URL`: HTTPS Nominatim-compatible base URL.
 - `NAVAPI_USER_AGENT`: identifying application name and contact for providers.
@@ -63,17 +66,21 @@ API reselling; do not use it as this API's upstream. See
 [OSMF's Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/).
 Keep visible OpenStreetMap attribution in consuming applications.
 
-This initial version uses **one worker**, one shared key and a process-local limit
-of 60 authenticated requests/minute, four in-flight requests and one geocoding
-request at a time. Geocoding requests share the existing 1.1-second throttle.
+Navigation supports per-customer API keys managed through the admin and customer
+APIs. Customer keys have a SQLite-backed 60 requests/minute limit; the legacy key
+keeps its process-local 60 requests/minute limit. The service uses **one worker**,
+four in-flight requests and one geocoding request at a time. Geocoding requests
+share the existing 1.1-second throttle.
 The bounded 1-hour cache stores up to 1,000 lookups in RAM. No private phone data,
 GPS sessions or Firebase documents are exposed. Access logging is disabled in the
 startup script to avoid logging location queries.
 
-For multi-customer production hosting, add per-client credentials, shared quotas
-and cache, HTTPS, request body limits at a reverse proxy, monitoring and key
-rotation. Before increasing workers or replicas, implement shared throttling that respects
-your provider contract across the whole application. CORS is disabled by default.
+Customer portal hosting uses the separate static `web-ui/` project. Configure
+`NAVAPI_VERCEL_URL` or `NAVAPI_CORS_ORIGINS` with its exact origin. The included
+Render Blueprint uses temporary `/tmp` storage; customer accounts and usage will
+be lost on restarts until `NAVAPI_DATABASE` points to persistent storage. Before
+increasing workers or replicas, use shared throttling across the whole application.
+CORS is disabled by default.
 The service was deployed at https://ezmove-api.onrender.com and verified on
 2026-11-30. Hosting/health alone does not enable search and routing: their provider
 URLs still require configuration. No dedicated delivery-management API, webhooks

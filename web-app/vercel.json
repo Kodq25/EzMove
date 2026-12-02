@@ -1,1 +1,12 @@
-{"rewrites":[{"source":"/join","destination":"/join.html"},{"source":"/join/:sessionId","destination":"/join.html"}]}
+{
+  "redirects": [
+    { "source": "/api-portal", "destination": "/api-portal/", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/admin", "destination": "/admin.html" },
+    { "source": "/api-portal/", "destination": "/portal/index.html" },
+    { "source": "/api-portal/:path*", "destination": "/portal/:path*" },
+    { "source": "/join", "destination": "/join.html" },
+    { "source": "/join/:sessionId", "destination": "/join.html" }
+  ]
+}
