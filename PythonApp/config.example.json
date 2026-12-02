@@ -1,12 +1,11 @@
 {
   "routing_url": "https://router.project-osrm.org",
   "geocoding_url": "https://nominatim.openstreetmap.org",
+  "circles_api_url": "",
   "firebase": {
     "api_key": "",
     "project_id": "",
-    "database_url": ""
-  },
-  "follow_api_url": "",
-  "circles_api_url": "",
-  "follow_backend": "firebase"
+    "database_url": "",
+    "functions_region": "us-central1"
+  }
 }

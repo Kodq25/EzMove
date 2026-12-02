@@ -27,7 +27,7 @@ class CustomerAPITest(unittest.TestCase):
         self.geocoder.search.return_value = Point(5, -1)
         self.app = create_app(api_key=NAV_KEY, admin_api_key=ADMIN_KEY, api_store=self.store,
                               router=self.router, geocoder=self.geocoder)
-        self.env = patch.dict(os.environ, {'NAVAPI_SHARING_DB': os.path.join(self.temp.name, 'sharing.db')})
+        self.env = patch.dict(os.environ, {'NAVAPI_DATABASE': os.path.join(self.temp.name, 'api-runtime.db')})
         self.env.start()
         self.addCleanup(self.env.stop)
         self.client = TestClient(self.app)

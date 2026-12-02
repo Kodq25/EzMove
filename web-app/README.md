@@ -8,20 +8,22 @@ Follow viewer, customer API portal, and PIN-gated administrator portal.
 The repository-root `vercel.json` deploys the static viewer from `web-app` as
 the public `web` service. The service rewrites `/join/<session_id>` to
 `join.html`, `/circle/<circle_id>` to the circle join page, `/api-portal/` to the
-customer key dashboard, and `/admin` to the admin portal. The Follow viewer,
-circle join page, and customer API portal call the FastAPI service at
-`https://ezmove-api.onrender.com`.
+customer key dashboard, and `/admin` to the admin portal. Follow Me uses
+Firebase directly; Circles and the API portals still use the FastAPI service.
 
 1. Import the repository into Vercel and keep the project root directory at the
    repository root.
-2. In the Render API environment, set `NAVAPI_VERCEL_URL` to the Vercel site's
-   public HTTPS origin, such as `https://ezmove.vercel.app`. The API adds that
-   origin to its CORS allowlist.
-3. Set `APP_LINK_DOMAIN` to the same public Vercel HTTPS origin. Circle links
+2. Fill in `firebase-config.js` with the Firebase Web App `apiKey` and `appId`
+   from Firebase Console > Project settings > Your apps. The other fields are
+   prefilled for this Firebase project. These are public client settings; never
+   put a service-account key in the file.
+3. Enable Firebase Anonymous sign-in and deploy the Realtime Database rules and
+   Cloud Functions described in `../PythonApp/FIREBASE_FOLLOW.md`. Set the
+   Functions `FOLLOW_LINK_ORIGIN` parameter to this site's HTTPS origin.
+4. Set `APP_LINK_DOMAIN` in Render to the same public Vercel HTTPS origin. Circle links
    then open `/circle/<circle_id>`. Redeploy Render after changing either value.
-4. Keep `NAVAPI_KEY` and `NAVAPI_FIREBASE_PROJECT` configured in Render. Keep
-   `follow_api_url` in the private `PythonApp/config.json` pointed at the Render
-   API origin, and retain the existing Firebase app configuration.
+5. For Circles, set `circles_api_url` in the private `PythonApp/config.json` to
+   the Render API origin. Follow Me no longer uses `follow_api_url` or Render.
 
 ## Admin portal setup
 
@@ -54,11 +56,9 @@ The **Customer API portal** link opens `/api-portal/`. It uses the customer's
 API key directly with FastAPI, so configure Render's `NAVAPI_VERCEL_URL` (or
 `NAVAPI_CORS_ORIGINS`) to include this site's exact HTTPS origin.
 
-This setup puts the web viewer on Vercel and leaves the stateful API on Render.
-The API currently uses SQLite and an in-process WebSocket broadcast manager;
-keeping them together on Render avoids splitting that state across Vercel
-function instances. Render's temporary storage can still lose sessions on a
-service restart.
+This setup puts the Follow viewer on Vercel and its session data on Firebase.
+The separate Circle and API portal features still use the FastAPI service on
+Render.
 
 The browser asks permission before sharing GPS and sends accepted fixes every
 five seconds while the page is open. Leaflet uses OpenStreetMap tiles; OSRM

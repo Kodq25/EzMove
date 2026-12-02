@@ -19,6 +19,63 @@
           }
         }
       },
+      "links": {
+        "$sid": {
+          ".read": false,
+          ".write": false,
+          "hostUid": {
+            ".read": false,
+            ".write": false
+          },
+          "pinSalt": {
+            ".read": false,
+            ".write": false
+          },
+          "pinHash": {
+            ".read": false,
+            ".write": false
+          },
+          "attempts": {
+            ".read": false,
+            ".write": false
+          },
+          "meta": {
+            ".read": "auth != null && data.child('expires').val() > now && (root.child('followV1/links').child($sid).child('hostUid').val() == auth.uid || root.child('followV1/links').child($sid).child('members').child(auth.uid).exists())",
+            ".write": false
+          },
+          "members": {
+            "$uid": {
+              ".read": "auth != null && auth.uid == $uid",
+              ".write": false
+            }
+          },
+          "destination": {
+            ".read": "auth != null && root.child('followV1/links').child($sid).child('meta/expires').val() > now && (root.child('followV1/links').child($sid).child('hostUid').val() == auth.uid || root.child('followV1/links').child($sid).child('members').child(auth.uid).exists())",
+            ".write": "auth != null && auth.uid == root.child('followV1/links').child($sid).child('hostUid').val() && root.child('followV1/links').child($sid).child('meta/expires').val() > now",
+            ".validate": "newData.hasChildren(['latitude','longitude'])",
+            "latitude": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+            "longitude": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+            "$other": { ".validate": false }
+          },
+          "participants": {
+            ".read": "auth != null && root.child('followV1/links').child($sid).child('meta/expires').val() > now && (root.child('followV1/links').child($sid).child('hostUid').val() == auth.uid || root.child('followV1/links').child($sid).child('members').child(auth.uid).exists())",
+            "$uid": {
+              ".read": "auth != null && root.child('followV1/links').child($sid).child('meta/expires').val() > now && (root.child('followV1/links').child($sid).child('hostUid').val() == auth.uid || root.child('followV1/links').child($sid).child('members').child(auth.uid).exists()) && (!data.exists() || data.child('updated').val() >= now-30000)",
+              ".write": "auth != null && auth.uid == $uid && root.child('followV1/links').child($sid).child('meta/expires').val() > now && (auth.uid == root.child('followV1/links').child($sid).child('hostUid').val() || root.child('followV1/links').child($sid).child('members').child(auth.uid).exists())",
+              ".validate": "newData.hasChildren(['role','latitude','longitude','accuracy','updated']) && newData.child('role').val() == (auth.uid == root.child('followV1/links').child($sid).child('hostUid').val() ? 'host' : 'follower')",
+              "role": { ".validate": "newData.isString()" },
+              "latitude": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+              "longitude": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+              "accuracy": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 50" },
+              "updated": { ".validate": "newData.isNumber() && newData.val() >= now-20000 && newData.val() <= now+5000 && (!data.exists() || newData.val() >= data.val())" },
+              "$other": { ".validate": false }
+            }
+          }
+        }
+      },
+      "linkCreateLimits": {
+        "$uid": { ".read": false, ".write": false }
+      },
       "sessions": {
         "$sid": {
           ".read": "auth != null && auth.uid == $sid",

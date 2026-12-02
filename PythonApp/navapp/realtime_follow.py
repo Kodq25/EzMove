@@ -10,13 +10,13 @@ import time
 from urllib.parse import urlencode, urlsplit, unquote
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
-from .follow_client import FollowError
+from .follow_errors import FollowError
 
 STAMP = {'.sv': 'timestamp'}
 
 
 class RealtimeFollowClient:
-    def __init__(self, database_url, auth, clock=time.time):
+    def __init__(self, database_url, auth, functions_region='us-central1', clock=time.time):
         parts = urlsplit(database_url)
         if (parts.scheme != 'https' or not parts.hostname or parts.username or parts.password
                 or parts.port not in (None, 443) or parts.query or parts.fragment
@@ -25,6 +25,7 @@ class RealtimeFollowClient:
             raise ValueError('Use the HTTPS Firebase Realtime Database root URL')
         self.url = database_url.rstrip('/')
         self.auth, self.clock = auth, clock
+        self.functions_region = functions_region
         self.pending_invite = None
 
     def request(self, method, path, body=None):
@@ -58,6 +59,29 @@ class RealtimeFollowClient:
 
     def call(self, method, path, body=None):
         self.auth.authenticate()
+        if method == 'POST' and path == '/link':
+            value = dict(body or {})
+            value['consent'] = True
+            return self.call_function('createFollowLink', value)
+        if method == 'DELETE' and path.startswith('/session/') and len(path.split('/')) == 3:
+            return self.call_function('deleteFollowLink', {'session_id': self.segment(path.rsplit('/', 1)[-1])})
+        if method == 'PUT' and path.startswith('/session/') and path.endswith('/destination'):
+            sid = self.segment(path.split('/')[2])
+            point = dict(body or {})
+            point['latitude'] = float(point['latitude'])
+            point['longitude'] = float(point['longitude'])
+            self.request('PUT', 'links/' + sid + '/destination', point)
+            return {'status': 'active'}
+        if method == 'POST' and path == '/internal/host-location':
+            value = dict(body or {})
+            sid = self.segment(value.pop('session_id', ''))
+            captured = value.pop('timestamp', 0)
+            if not self.clock()-20 <= captured <= self.clock()+5:
+                raise FollowError('Waiting for a fresh location', 422)
+            value['role'] = 'host'
+            value['updated'] = STAMP
+            self.request('PUT', 'links/' + sid + '/participants/' + self.segment(self.auth.uid), value)
+            return {'status': 'active'}
         uid = self.segment(self.auth.uid)
         if method == 'POST' and path == '/sessions':
             return self.create(uid, body or {})
@@ -106,6 +130,34 @@ class RealtimeFollowClient:
             except FollowError: pass
             return {'key': key, 'status': 'revoked'}
         raise FollowError('Unknown sharing action', 422)
+
+    def call_function(self, name, data):
+        endpoint = f'https://{self.functions_region}-{self.auth.project_id}.cloudfunctions.net/{name}'
+        payload = json.dumps({'data': data}, allow_nan=False).encode()
+        try:
+            with urlopen(Request(endpoint, data=payload, headers={
+                    'Authorization': 'Bearer ' + self.auth.token,
+                    'Content-Type': 'application/json'}, method='POST'), timeout=20) as response:
+                raw = response.read(262145)
+                if len(raw) > 262144:
+                    raise FollowError('Sharing response is too large')
+                result = json.loads(raw)
+                return result.get('result', result.get('data'))
+        except HTTPError as error:
+            try:
+                detail = json.loads(error.read(8192)).get('error', {}).get('message', '')
+            except Exception:
+                detail = ''
+            messages = {
+                400: detail or 'Sharing details are invalid.',
+                401: 'Sign-in expired. Try again.',
+                403: 'Access denied. Check the PIN or session access.',
+                404: 'Session ended or expired.',
+                429: 'Too many attempts. Try again later.',
+            }
+            raise FollowError(messages.get(error.code, 'Firebase sharing service unavailable.'), error.code) from None
+        except (URLError, OSError, ValueError):
+            raise FollowError('Connection interrupted. Please try again.') from None
 
     def publish_pending_invite(self):
         if self.pending_invite:

@@ -1,7 +1,7 @@
 ﻿import unittest
 from unittest.mock import Mock, patch
 from navapp.realtime_follow import RealtimeFollowClient
-from navapp.follow_client import FollowError
+from navapp.follow_errors import FollowError
 
 class RealtimeTransportTests(unittest.TestCase):
     def client(self):

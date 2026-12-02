@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock
 from concurrent.futures import Future
 from navapp.follow import FollowController
-from navapp.follow_client import FollowError
+from navapp.follow_errors import FollowError
 from navapp.models import Point,Fix,Route
 from navapp.viewmodel import MapViewModel
 

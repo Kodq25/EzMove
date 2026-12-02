@@ -129,7 +129,7 @@ class NavApp(HomeUI, App):
         self.geocoder = Geocoder(self.store, self.store.get("geocoding_url", self.config_data.get("geocoding_url", "https://nominatim.openstreetmap.org")))
         self.vm = MapViewModel(self.store, self.router, self.geocoder, self.dispatch_ui, self.refresh)
         from navapp.circle import CircleManager
-        circles_url = self.config_data.get('circles_api_url') or self.config_data.get('follow_api_url')
+        circles_url = self.config_data.get('circles_api_url')
         self.circle_manager = CircleManager(self.store,self.dispatch_ui,circles_url,
             self.store.get('device_id'),changed=self.circle_changed) if circles_url else None
         if self.circle_manager and self.circle_manager.active_circle_id:
@@ -146,23 +146,16 @@ class NavApp(HomeUI, App):
             firebase.get(key) for key in ("api_key", "project_id")) else None
 
         self.follow_session = None
-        backend = self.config_data.get('follow_backend', 'firebase')
         follow_client = None
-        link_client = None
-        if self.cloud and self.config_data.get('follow_api_url'):
-            from navapp.follow_client import FollowClient
-            link_client = FollowClient(self.config_data['follow_api_url'], self.cloud)
-        if self.cloud and backend == 'firebase' and firebase.get('database_url'):
+        if self.cloud and firebase.get('database_url'):
             from navapp.realtime_follow import RealtimeFollowClient
-            follow_client = RealtimeFollowClient(firebase['database_url'], self.cloud)
-        elif self.cloud and backend == 'render' and self.config_data.get('follow_api_url'):
-            from navapp.follow_client import FollowClient
-            follow_client = FollowClient(self.config_data['follow_api_url'], self.cloud)
-        if follow_client or link_client:
+            follow_client = RealtimeFollowClient(firebase['database_url'], self.cloud,
+                firebase.get('functions_region', 'us-central1'))
+        if follow_client:
             from navapp.follow import FollowController
-            self.follow_session = FollowController(follow_client or link_client, self.vm,
+            self.follow_session = FollowController(follow_client, self.vm,
                 self.dispatch_ui, self.refresh_follow, store=self.store,
-                pending_key='follow_pending_stop:' + backend,link_client=link_client)
+                pending_key='follow_pending_stop:firebase',link_client=follow_client)
         theme.select(self.store.get("theme", "system"))
         Window.softinput_mode = "below_target"
         root = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(6))

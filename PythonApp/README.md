@@ -155,9 +155,8 @@ Firebase project. For a new checkout/project:
    `firebase.project_id` to its project ID. Do not put service-account private keys
    in an Android package.
 3. Enable Anonymous sign-in in Firebase Authentication and create the Firestore
-   database. Review and deploy `firestore.rules` for the target project. These
-   rules protect optional saved-place/route synchronization. For Follow Me, also
-   set `firebase.database_url`, keep `follow_backend` as `firebase`, and publish
+   database. Review and deploy `firestore.rules` for optional saved-place/route
+   sync. For Follow Me, set `firebase.database_url` and publish
    `database.rules.json` under **Realtime Database > Rules**, not Firestore.
 4. Rebuild the APK to include the configuration. Settings no longer exposes cloud
    sharing controls. Existing sync preferences are preserved; new installations
@@ -252,14 +251,12 @@ rendering, and validate Firebase rules and ownership with two separate installs.
 ## Follow Me
 
 The Route screen has **Center** for map centering and **Follow Me** for explicit
-location sharing. The default backend is now Firebase Realtime Database, using
-existing anonymous Firebase Authentication. Configure `firebase.database_url`
-and publish the Realtime Database rules before use. See [Firebase setup and
-security](FIREBASE_FOLLOW.md). Firestore saved-place sync is separate.
-
-Render remains available for the standalone API and as an explicitly selected
-legacy backend (`follow_backend: "render"` plus `follow_api_url`). The Firebase
-sharing flow never contacts Render or waits for it to wake.
+location sharing. Mobile Follow Me shares through Firebase Realtime Database and
+anonymous Firebase Authentication. PIN-protected destination links use Firebase
+Cloud Functions and the web viewer reads live updates from Realtime Database.
+Configure the Firebase project, rules, Functions, and web app before use. See
+[Firebase setup and security](FIREBASE_FOLLOW.md). Firestore saved-place sync is
+separate. Follow Me no longer has a Render backend.
 
 ## Circle safety and sponsored pins
 
