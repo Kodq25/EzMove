@@ -25,3 +25,6 @@ PythonApp/toolchain/
 /firebase-debug.log*
 /database-debug.log*
 /.firebase/
+
+# Original Android Java project retained locally for reference only
+/JAvaApp/

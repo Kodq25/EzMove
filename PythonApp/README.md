@@ -1,7 +1,9 @@
 # NavApp — Python Android migration
 
-The Python application lives here. `../JAvaApp` remains the original reference app;
-the Python app does not import or run its source code.
+The Python application lives here. The original `../JAvaApp` is retained only
+in the local workspace for reference and is excluded from Git. New clones do not
+include it; earlier commits still contain the historical Java project.
+The Python app does not import or run its source code.
 The entry point is `main.py`; the converted `MapViewModel` is in
 `navapp/viewmodel.py`. This is a Kivy Android application, not a Flask website.
 
