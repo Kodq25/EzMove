@@ -2,7 +2,8 @@
 
 Standalone HTTP service; the Android app does not need to be running. Requires
 Python 3.12+ and the repository's `PythonApp/navapp` modules, but no Kivy, Java,
-Firebase credentials, emulator or mobile app installation.
+emulator or mobile app installation for the navigation endpoints. The optional
+server Follow Me endpoints require Firebase Authentication project configuration.
 
 ## Run locally (PowerShell, repository root)
 
@@ -16,7 +17,9 @@ $env:NAVAPI_KEY = (& API/.venv/Scripts/python.exe -c "import secrets; print(secr
 Keep that PowerShell session open. Visit http://127.0.0.1:8000/docs and use
 **Authorize** with your `NAVAPI_KEY`. The server never prints the key. Generate a
 persistent secret through your deployment secret manager when deploying.
-Docs and `/health` are public; every `/v1` endpoint requires `X-API-Key`.
+Docs and `/health` are public. Navigation endpoints (`/v1/routes`, `/v1/geocode`,
+`/v1/reverse`) require `X-API-Key`. The separate `/v1/follow` endpoints require
+a Firebase ID token in `Authorization: Bearer ...`, not that shared key.
 Do not embed this shared server secret in a distributed mobile app.
 
 ## Endpoints
@@ -38,7 +41,7 @@ GeoJSON coordinates are **longitude, latitude**. Routing chooses the shortest of
 alternatives returned by the provider, not a guaranteed globally shortest route.
 Duration is a provider estimate without live traffic. Clients can request a new
 route from their latest position for rerouting; this API does not track devices.
-Search uses Nominatim on the server, not Android's native geocoder, so results can
+Server search requires a configured Nominatim-compatible provider, not Android's native geocoder, so results can
 differ from the Android app and do not guarantee an exact building entrance.
 
 Example in another PowerShell session (set the same secret there):
@@ -71,7 +74,10 @@ For multi-customer production hosting, add per-client credentials, shared quotas
 and cache, HTTPS, request body limits at a reverse proxy, monitoring and key
 rotation. Before increasing workers or replicas, implement shared throttling that respects
 your provider contract across the whole application. CORS is disabled by default.
-This version is locally runnable, not publicly deployed.
+The service was deployed at https://ezmove-api.onrender.com and verified on
+2026-11-30. Hosting/health alone does not enable search and routing: their provider
+URLs still require configuration. No dedicated delivery-management API, webhooks
+or per-customer credential system has been implemented.
 
 Errors: 401 invalid key; 422 invalid input; 429 request limit; 503 busy;
 502 provider failure or unresolved location (the existing backend currently
@@ -88,10 +94,12 @@ its [security](https://fastapi.tiangolo.com/reference/security/) and
 
 ## Follow Me
 
-See [Follow Me setup and validation](FOLLOW_ME.md) for authenticated, expiring
-user-to-user location-sharing sessions. This feature uses Firebase identity tokens
-and a private server-side SQLite store, independently of the navigation API key.
+The Android app now defaults to [direct Firebase Realtime Database sharing](../PythonApp/FIREBASE_FOLLOW.md);
+it does not call Render for Follow Me. The optional [legacy server implementation](FOLLOW_ME.md)
+remains available and uses Firebase identity tokens plus server-side SQLite,
+independently of the navigation API key.
 
 For Render deployment, see [Render setup](RENDER.md) and the repository-root
 `render.yaml`. The provided Blueprint uses the Free plan with temporary session
-storage; it does not provision anything until you deploy it through Render.
+storage. The deployed service is separate from the Android app and its Firebase
+sharing backend.

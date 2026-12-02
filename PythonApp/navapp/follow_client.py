@@ -17,6 +17,15 @@ class FollowClient:
         self.auth=auth
 
     def call(self, method, path, body=None):
+        # Wake a sleeping free host before sending a session mutation.
+        # Never retry POST automatically: a timed-out request may have succeeded.
+        if method == 'POST' and path in ('/sessions', '/join'):
+            try:
+                with urlopen(self.url.removesuffix('/v1/follow')+'/health', timeout=90) as response:
+                    if json.loads(response.read(4096)).get('status') != 'ok':
+                        raise ValueError('Service not ready')
+            except (URLError, OSError, ValueError):
+                raise FollowError('Sharing service is waking up. Please try again.') from None
         self.auth.authenticate()
         headers={'Authorization':'Bearer '+self.auth.token,'Content-Type':'application/json'}
         data=json.dumps(body,allow_nan=False).encode() if body is not None else None

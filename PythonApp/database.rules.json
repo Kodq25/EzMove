@@ -1,0 +1,90 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "followV1": {
+      "invites": {
+        "$key": {
+          ".read": "auth != null && data.child('expires').val() > now && root.child('followV1/sessions').child(data.child('host').val()).child('secret').val() == $key",
+          ".write": "auth != null && ((!newData.exists() && data.child('host').val() == auth.uid) || (newData.child('host').val() == auth.uid && (!data.exists() || data.child('host').val() == auth.uid) && root.child('followV1/sessions').child(auth.uid).child('secret').val() == $key))",
+          ".validate": "$key.matches(/^[A-Za-z0-9_-]{22}$/) && newData.hasChildren(['host','expires']) && newData.child('expires').val() == root.child('followV1/sessions').child(auth.uid).child('meta/expires').val() && newData.child('expires').val() > now",
+          "host": {
+            ".validate": "newData.isString()"
+          },
+          "expires": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "sessions": {
+        "$sid": {
+          ".read": "auth != null && auth.uid == $sid",
+          ".write": "auth != null && auth.uid == $sid && (!newData.exists() || !data.exists() || newData.child('meta/created').val() == data.child('meta/created').val() || now >= data.child('meta/created').val() + 12000)",
+          ".validate": "newData.hasChildren(['meta','secret'])",
+          "meta": {
+            ".read": "auth != null && root.child('followV1').child('sessions').child($sid).child('meta/expires').val() > now && root.child('followV1').child('sessions').child($sid).child('members').child(auth.uid).exists() && !root.child('followV1').child('sessions').child($sid).child('revoked').child(auth.uid).exists()",
+            ".validate": "newData.hasChildren(['created','expires']) && (newData.child('created').val() == data.child('created').val() || newData.child('created').val() == now) && newData.child('expires').val() > newData.child('created').val() && newData.child('expires').val() <= newData.child('created').val()+7200000",
+            "created": {
+              ".validate": "newData.isNumber()"
+            },
+            "expires": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "secret": {
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{22}$/)"
+          },
+          "members": {
+            "$uid": {
+              ".read": "auth != null && auth.uid == $uid && root.child('followV1').child('sessions').child($sid).child('meta/expires').val() > now && !root.child('followV1').child('sessions').child($sid).child('revoked').child($uid).exists()",
+              ".write": "auth != null && auth.uid == $uid && auth.uid != $sid && root.child('followV1').child('sessions').child($sid).child('meta/expires').val() > now && !root.child('followV1').child('sessions').child($sid).child('revoked').child($uid).exists() && (!newData.exists() || newData.child('key').val() == root.child('followV1').child('sessions').child($sid).child('secret').val() || (data.exists() && newData.child('key').val() == data.child('key').val()))",
+              ".validate": "newData.hasChildren(['key','seen'])",
+              "key": {
+                ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{22}$/)"
+              },
+              "seen": {
+                ".validate": "newData.isNumber() && newData.val() == now"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "revoked": {
+            "$uid": {
+              ".validate": "newData.val() == true"
+            }
+          },
+          "location": {
+            ".read": "auth != null && root.child('followV1').child('sessions').child($sid).child('meta/expires').val() > now && root.child('followV1').child('sessions').child($sid).child('members').child(auth.uid).exists() && !root.child('followV1').child('sessions').child($sid).child('revoked').child(auth.uid).exists() && (!data.exists() || data.child('updated').val() >= now-20000)",
+            ".validate": "newData.hasChildren(['latitude','longitude','accuracy','updated']) && newData.parent().child('meta/expires').val() > now",
+            "latitude": {
+              ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+            },
+            "longitude": {
+              ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+            },
+            "accuracy": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 50"
+            },
+            "updated": {
+              ".validate": "newData.isNumber() && newData.val() >= now-20000 && newData.val() <= now+5000 && (!data.exists() || newData.val() >= data.val())"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    }
+  }
+}

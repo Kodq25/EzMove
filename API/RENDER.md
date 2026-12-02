@@ -45,8 +45,9 @@ trusted proxy handling and edge/body-size limits before a larger public rollout.
 The Blueprint already uses `/tmp/sharing.db` without a disk. Active sessions and rate-limit records
 will disappear on restarts/redeploys, and idle spin-down introduces delays.
 Generate a new key if a restart ends a session. The first request after idle sleep
-can time out while Render wakes; wait and try again. Automatic extended startup
-waiting has not been implemented in the Android client. This pilot does not promise
+now waits up to 90 seconds on a health check before creating or joining a session.
+If startup still fails, try again. Session mutations are never automatically retried.
+Active-session requests retain an 8-second timeout. This pilot does not promise
 uninterrupted sharing. Moving to an external
 persistent database is a separate code change; changing the SQLite path to a
 PostgreSQL URL will not work.
@@ -56,7 +57,7 @@ PostgreSQL URL will not work.
 After deployment passes checks, set this in the private `PythonApp/config.json`:
 
 ```json
-"follow_api_url": "https://YOUR-SERVICE.onrender.com"
+"follow_api_url": "https://ezmove-api.onrender.com"
 ```
 
 Use the base URL only, without `/docs` or `/v1/follow`. Preserve all existing
@@ -69,8 +70,12 @@ Follow Me uses the app's existing routing provider. To use the standalone API's
 `NAVAPI_ROUTING_URL`, `NAVAPI_GEOCODING_URL` and `NAVAPI_USER_AGENT` with permitted
 provider details. These are not prerequisites for Follow Me session endpoints.
 
-Current validation: local API/controller tests and a live Firebase identity check
-passed. Render deployment and two-phone testing against its HTTPS URL are pending.
+Validation on 2026-11-30: deployed HTTPS health, real Firebase anonymous identities,
+create/join, location updates, pause, revocation, stop and unauthorized access passed.
+Temporary test identities and session were deleted. 56 app tests and 15 API tests
+passed. A configured, signed APK was built. Physical two-phone movement testing
+is still pending. The desktop UI smoke reached UI_SMOKE_OK but returned exit code 1
+on shutdown; this is not counted as a clean process-exit pass.
 
 References: [FastAPI deployment](https://render.com/docs/deploy-fastapi),
 [free service limits](https://render.com/docs/free),

@@ -3,7 +3,9 @@
   "geocoding_url": "https://nominatim.openstreetmap.org",
   "firebase": {
     "api_key": "",
-    "project_id": ""
+    "project_id": "",
+    "database_url": ""
   },
-  "follow_api_url": ""
+  "follow_api_url": "",
+  "follow_backend": "firebase"
 }

@@ -1,6 +1,7 @@
 # NavApp — Python Android migration
 
-The Python application lives here. `../JAvaApp` remains the original reference app.
+The Python application lives here. `../JAvaApp` remains the original reference app;
+the Python app does not import or run its source code.
 The entry point is `main.py`; the converted `MapViewModel` is in
 `navapp/viewmodel.py`. This is a Kivy Android application, not a Flask website.
 
@@ -21,9 +22,8 @@ instead of this preview control. Preview coordinates are simulated, not a GPS fi
 
 Build on Linux or WSL2, from its Linux filesystem. The included configuration
 targets Android API 36, minimum API 24, ARM64 and 32-bit ARM, using NDK 29 and the
-python-for-android `develop` branch. This matches the current Buildozer guidance
-for Ubuntu 26.04 / Python 3.14. The moving toolchain branch should be pinned to
-a verified commit before release.
+python-for-android `develop` branch. These are this project's checked-in build settings, not a guarantee of compatibility with every host.
+The moving toolchain branch should be pinned to a verified commit for reproducible builds.
 
 On Ubuntu, install the dependencies in the official
 [Buildozer installation guide](https://buildozer.readthedocs.io/en/latest/installation/),
@@ -47,7 +47,8 @@ SharedPreferences/history are migrated only through an explicit export/import.
 
 On this machine, the dedicated WSL build workspace is
 `/home/kodaq/navapp-python-build` and the tool environment is
-`/home/kodaq/navapp-build-env`. `build.log` in that workspace records the build.
+`/home/kodaq/navapp-build-env`. Redirect build output to a named log when running
+the build; the script does not automatically maintain a single `build.log`.
 
 If Git or Apache archive downloads fail, the prepared workspace also supports
 `bash build_wsl.sh`. It selects the validated sources under `toolchain/`, including
@@ -74,27 +75,34 @@ locally cached wheels under `toolchain/wheelhouse` when that directory exists.
 
 ## Features and behavior
 
-- Search by place name or validated latitude/longitude; shortest-distance driving
-  alternative from OSRM, retaining the original route-selection behavior.
+- Search by place name or validated latitude/longitude. On Android, uncached
+  lookups try Android's native geocoder first, then Nominatim as a fallback.
+  Desktop/server lookups use the configured Nominatim-compatible endpoint.
+- OSRM driving routes: selects the shortest distance among the alternatives
+  returned by the provider, not a guaranteed globally shortest route.
 - HTTPS map tiles, route line, destination pin, current location and GPS bearing.
   A foreground compass rotates the direction marker even when stationary.
   Follow mode rotates the map along the route; North up restores a fixed map.
 - Precise Android location permission request, foreground GPS updates, manual
-  panning and a **Follow me** control. GPS stops on pause and restarts on resume.
+  panning and a **Center** control. **Follow Me** is separate user-to-user location
+  sharing. Location updates stop on pause and restart on resume.
   There is no background location service or voice turn-by-turn guidance.
 - Remaining distance/ETA and off-route rerouting. Remaining distance is estimated
   from the fraction of the route geometry left. ETA is proportional to that
   distance, not a live-traffic prediction.
 - Recent searches (20 entries), per-item deletion, settings, saved places, and
   optional shared places through Firebase.
-- SQLite device identity, route/session storage and location logs. Routes and
-  active sessions survive process restarts. **End navigation** explicitly closes
-  the session; merely switching screens or pausing does not.
+- SQLite device identity, ordinary route/session storage and location logs.
+  Ordinary navigation can recover after process restarts; **End route** closes
+  that session. Switching screens or pausing does not end ordinary navigation.
+  Follow Me is different: it never silently resumes sharing after a restart and
+  its dynamic routes are not saved as ordinary journey history.
 - Local data works without Firebase. New routes, uncached map tiles and place
   searches still require internet. This is not a downloadable offline-map app.
 
 The UI screens and storage run on the main thread; network calls run in workers,
-and results enter Kivy through `Clock`. Android APIs are isolated in `navapp/gps.py`.
+and results enter Kivy through `Clock`. Android integrations are separated into modules including `navapp/gps.py`,
+`android_location.py`, `android_geocoder.py`, `compass.py` and `android_back.py`.
 
 ## Bugs addressed from the Java implementation
 
@@ -136,18 +144,24 @@ migration if needed. Neither app's identifiers are reassigned by the importer.
 
 ## Firebase configuration
 
-The repository does not contain a Firebase project configuration. To connect one:
+The private `config.json` is gitignored; this workspace already has a configured
+Firebase project. For a new checkout/project:
 
-1. Copy `config.example.json` to `config.json` in this folder.
+1. If `config.json` is absent, copy `config.example.json` to it in this folder.
+   Do not overwrite an existing working configuration.
 2. Set `firebase.api_key` to the project's Firebase client API key and
    `firebase.project_id` to its project ID. Do not put service-account private keys
    in an Android package.
 3. Enable Anonymous sign-in in Firebase Authentication and create the Firestore
    database. Review and deploy `firestore.rules` for the target project. These
-   rules are provided but have **not** been deployed by this migration.
+   rules protect optional saved-place/route synchronization. For Follow Me, also
+   set `firebase.database_url`, keep `follow_backend` as `firebase`, and publish
+   `database.rules.json` under **Realtime Database > Rules**, not Firestore.
 4. Rebuild the APK to include the configuration. Settings no longer exposes cloud
    sharing controls. Existing sync preferences are preserved; new installations
-   default to sync disabled. Configuration alone does not enable uploads.
+   default to Firestore sync disabled. Configuration alone does not enable
+   Firestore uploads. Follow Me has separate, explicit Generate Key/Join actions
+   and does not depend on the Firestore sync preference.
 
 The REST client uses Firebase ID tokens and refresh tokens, so Firestore security
 rules apply. Tokens are stored in app-private SQLite; Android backup is disabled.
@@ -166,9 +180,10 @@ migration if they must be carried over. The supplied rules do not grant anonymou
 clients access to somebody else's private history. Sample data is not seeded into
 the user's cloud database.
 
-The Firebase adapter is covered with mocked REST tests; real authentication,
-Firestore rules and synchronization need validation against your configured
-project. Large route geometries may exceed Firestore's document limit and will
+Firebase adapters have automated tests. Direct Realtime Database sharing and
+real anonymous authentication passed live checks on 2026-12-01 after rules
+publication. That does not establish that every optional Firestore sync workflow
+has been revalidated on the latest build. Large route geometries may exceed Firestore's document limit and will
 remain pending with a visible sync error.
 
 ## Service configuration
@@ -178,38 +193,30 @@ Settings. Settings contains appearance, distance units and automatic rerouting. 
 Searches are user-triggered, cached and serialized at no more than one request
 per 1.1 seconds on a device. The Nominatim public-service limit applies across
 the whole app's users; use an appropriate hosted service or shared rate-limited
-proxy before a broader rollout. No autocomplete or bulk tile download is used.
+proxy before a broader rollout. Suggestions come from local saved places/history; there is no online
+autocomplete or bulk tile download.
 Map tiles are cached in app-private storage and attribution remains visible.
 
 ## Verification
 
-Latest validation is recorded in [VALIDATION.md](VALIDATION.md), including the
-current APK hash and outstanding device/cloud checks. The results below describe
-the earlier 2026-11-07 baseline, not the current APK:
+Latest recorded validation (2026-12-01):
 
-- 32 unit/regression tests passed under Python 3.12.
-- The Kivy desktop UI smoke test passed.
-- A live OSRM request near Takoradi returned 32 points, 1,029.7 metres and
-  111.2 seconds. After switching networks, a live Nominatim search for
-  `Takoradi Market Circle` also succeeded.
-- Android debug APK rebuilt successfully in Ubuntu/WSL on 2026-11-07:
-  `bin/navapppython-1.0.0-arm64-v8a-debug.apk` (ARM64, Android API 24+).
-  Python 3.14.2, SDL2, PyJNIus and Kivy 2.3.1 compiled successfully. APK ZIP
-  integrity, v2 signature, manifest permissions/API levels, native ABI and
-  packaged Python bytecode modules were verified. This is a debug build.
-  SHA-256: `49b2743dd372725e334d284884a53d0ebdbe89a5bc6babd107a989bb2cd774cd`.
-- Android 16 emulator (x86_64 with ARM64 translation): installation, startup,
-  precise permission prompt, simulated GPS, live map tiles, a 1.03 km OSRM route,
-  background/resume, force-stop/relaunch session recovery and simulated arrival
-  exercised successfully. Real-phone GPS and Firebase remain unverified.
-- Emulator testing exposed and fixed a missing tile-cache directory, system-bar
-  overlap on Android 15+, and Plyer 2.1.0's missing batched-location callback.
-  `navapp/android_location.py` adapts the listener without modifying installed
-  dependencies. Missing accuracy is treated conservatively; missing bearing and
-  speed are not reported as zero.
-- The original Java project is retained until the Python Android replacement
-  passes build and device validation. Passing desktop tests alone does not
-  establish Android feature parity or justify deleting the original project.
+- 62 app unit tests, 6 actual Firebase database-rule emulator tests and 15 API
+  tests passed.
+- Live Firebase checks passed for create/join, synthetic location updates, pause,
+  revocation, stop and denied unauthorized access. Test identities/data were removed.
+- Signed dual-ARM APK `bin/navapp-firebase-follow-release.apk` was installed and
+  launched on Pixel 9. SHA-256:
+  `699C13BF911CC5B81D69D2454ED0D3DE4CD81F6562DA3E2487F95C32742012E1`.
+- Desktop UI smoke reached `UI_SMOKE_OK`, but returned exit code 1 on shutdown;
+  it is not recorded as a clean process-exit pass.
+- Physical two-phone Follow Me movement, background/resume and connectivity-loss
+  validation remain pending. Earlier physical-phone checks are not proof of this
+  new sharing backend's end-to-end behavior.
+
+[VALIDATION.md](VALIDATION.md) contains dated historical results;
+[FIREBASE_FOLLOW.md](FIREBASE_FOLLOW.md) describes current sharing behavior and limits.
+Older APK hashes and test counts refer to their own dated builds, not this APK.
 
 From this folder:
 
@@ -228,7 +235,6 @@ Before release, test on a real Android device: allow/deny precise location,
 disable/re-enable GPS, background/resume, process kill/restart, move off route,
 change destinations while loading, lose network connectivity, verify tile/route
 rendering, and validate Firebase rules and ownership with two separate installs.
-No physical Android device is connected to this workspace.
 
 ## Implementation references
 
@@ -244,6 +250,11 @@ No physical Android device is connected to this workspace.
 ## Follow Me
 
 The Route screen has **Center** for map centering and **Follow Me** for explicit
-location sharing. Configure `follow_api_url` with a reachable HTTPS backend and
-use the existing Firebase project. See [setup, privacy and test status](../API/FOLLOW_ME.md).
-Without that configuration, the app shows a setup message and shares no location.
+location sharing. The default backend is now Firebase Realtime Database, using
+existing anonymous Firebase Authentication. Configure `firebase.database_url`
+and publish the Realtime Database rules before use. See [Firebase setup and
+security](FIREBASE_FOLLOW.md). Firestore saved-place sync is separate.
+
+Render remains available for the standalone API and as an explicitly selected
+legacy backend (`follow_backend: "render"` plus `follow_api_url`). The Firebase
+sharing flow never contacts Render or waits for it to wake.

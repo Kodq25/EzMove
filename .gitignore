@@ -20,3 +20,8 @@ PythonApp/toolchain/
 *.password
 .env
 .env.*
+
+# Firebase emulator output
+/firebase-debug.log*
+/database-debug.log*
+/.firebase/

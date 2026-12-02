@@ -1,3 +1,7 @@
+> The Android app now defaults to direct Firebase Realtime Database sharing.
+> See [Firebase setup](../PythonApp/FIREBASE_FOLLOW.md). This document describes
+> the optional legacy Render/server backend, which remains available.
+
 ﻿# Follow Me: backend and Android setup
 
 The existing map-follow button is now **Center**. **Follow Me** is a separate

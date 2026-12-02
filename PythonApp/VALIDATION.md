@@ -1,8 +1,8 @@
-# Validation — updated 2026-11-15
+# Validation â€” updated 2026-11-15
 
 Canonical workspace: `D:\Projects\NavApp`. Do not edit the stale C: copy.
 
-## Firebase configuration — 2026-11-13
+## Firebase configuration â€” 2026-11-13
 
 - Project `ezmove-b6da2` configured in ignored `config.json`; the example template
   contains no project-specific values.
@@ -13,7 +13,7 @@ Canonical workspace: `D:\Projects\NavApp`. Do not edit the stale C: copy.
 - The temporary test authentication account was deleted; no cloud documents or
   user GPS/history records were uploaded by this check.
 
-### Installed-app sync checks — 2026-11-13
+### Installed-app sync checks â€” 2026-11-13
 
 - Installed the Firebase-configured debug APK on `emulator-5554` and enabled sync.
   The UI reported 20 records synced; the device database acknowledged 23 records.
@@ -115,7 +115,7 @@ ARM64 phone; use a native x86_64 build if further emulator performance work is n
 
 The original Java project remains until replacement validation is complete.
 
-## Signed-release Pixel 9 Pro checks � 2026-11-19
+## Signed-release Pixel 9 Pro checks — 2026-11-19
 
 - Installed signed release on Pixel_9_Pro, emulator-5554 (fresh app installation).
 - All 35 unit/regression tests passed again.
@@ -131,7 +131,7 @@ The original Java project remains until replacement validation is complete.
   real legacy-data migration remain outstanding. No application source changes
   were made during this test pass.
 
-## Dual ARM release � 2026-11-19
+## Dual ARM release — 2026-11-19
 
 - Physical phone reports armeabi-v7a,armeabi; the previous ARM64-only APK
   failed with INSTALL_FAILED_NO_MATCHING_ABIS.
@@ -149,7 +149,7 @@ The original Java project remains until replacement validation is complete.
   Map tile requests timed out connecting to tile.openstreetmap.org; full online
   map/navigation validation is therefore not yet complete.
 
-## UI release � 2026-11-19
+## UI release — 2026-11-19
 
 - bin/navapp-ui-release.apk supports arm64-v8a and armeabi-v7a.
 - SHA256 DBA733552123DEB1A06CA4579AFDB6D09BF6298E3492DD660370F5E1E6869E1C.
@@ -159,7 +159,7 @@ The original Java project remains until replacement validation is complete.
 - Android layout inspected; physical-device UI validation still pending.
 - OSM tile connection failures remain an environment/service limitation.
 
-## Simple Java-style UI � 2026-11-20
+## Simple Java-style UI — 2026-11-20
 - HOME / ROUTE / MENU implemented; Places, History and Settings under MENU.
 - Floating toolbar, draggable sheet and obsolete Explore UI removed.
 - 37 automated tests and updated UI smoke pass.
@@ -200,3 +200,16 @@ The original Java project remains until replacement validation is complete.
 - APK bin/navapp-native-address-release.apk; SHA256
   4A547C0F84E82CC6EB565E2142F0892DD0509BD608E407D7AF123781C6E582DE.
 - End-to-end cold lookup latency was not measured.
+
+
+## Firebase Follow Me - 2026-12-01 (record consolidated 2026-12-02)
+
+- 62 app unit tests, 6 database-rule emulator integration tests and 15 API tests passed.
+- Published Realtime Database rules verified live using disposable Firebase users:
+  create/join, synthetic movement, pause, revocation, stop and unauthorized access.
+  Temporary identities and session were removed.
+- Signed dual-ARM APK `bin/navapp-firebase-follow-release.apk` installed/launched on
+  Pixel 9; SHA-256 `699C13BF911CC5B81D69D2454ED0D3DE4CD81F6562DA3E2487F95C32742012E1`.
+- Desktop UI smoke reached UI_SMOKE_OK but exited with code 1 on shutdown.
+- Physical two-phone movement/background/connectivity-loss tests remain pending.
+- These are recorded results, not a new test run performed for the README review.

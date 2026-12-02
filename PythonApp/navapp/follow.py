@@ -7,9 +7,10 @@ from .geometry import distance
 
 
 class FollowController:
-    def __init__(self, client, vm, dispatch, changed, clock=time.time, store=None):
+    def __init__(self, client, vm, dispatch, changed, clock=time.time, store=None, pending_key='follow_pending_stop'):
         self.client,self.vm,self.dispatch,self.changed,self.clock=client,vm,dispatch,changed,clock
         self.store=store
+        self.pending_key=pending_key
         self.worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix='follow')
         self.role=self.session=self.key=None
         self.expires=0
@@ -23,7 +24,7 @@ class FollowController:
         self.paused=False
         self.closed=False
         self.generation=0
-        self.pending_stop=store.get("follow_pending_stop") if store else None
+        self.pending_stop=store.get(self.pending_key) if store else None
         self.pending_revoke=None
         self.last_route=0
         self.last_destination=None
@@ -62,7 +63,7 @@ class FollowController:
         self.status='Creating sharing session…'
         def complete(data):
             self.role='host';self.session=data['id'];self.key=data['key'];self.expires=data['expires_at']
-            if self.store: self.store.set('follow_pending_stop',[self.session,self.role])
+            if self.store: self.store.set(self.pending_key,[self.session,self.role])
             self.status='Sharing while this app is open';self.notify()
         self.job(lambda:self.client.call('POST','/sessions',{'consent':True,'minutes':minutes}),complete,True)
         self.notify()
@@ -77,7 +78,7 @@ class FollowController:
             self.vm.end_navigation()
             self.vm.dynamic=True
             self.role='follower';self.session=data['id'];self.expires=data['expires_at']
-            if self.store: self.store.set('follow_pending_stop',[self.session,self.role])
+            if self.store: self.store.set(self.pending_key,[self.session,self.role])
             self.status='Connected; waiting for a fresh location';self.notify()
         self.job(lambda:self.client.call('POST','/join',{'key':key}),complete,True)
         self.notify()
@@ -152,7 +153,7 @@ class FollowController:
                     raise
             def ended(_):
                 self.pending_stop=None
-                if self.store: self.store.set('follow_pending_stop',None)
+                if self.store: self.store.set(self.pending_key,None)
                 self.status='Stopped';self.notify()
             self.job(end,ended);return
         if self.pending_revoke and self.role=='host':
@@ -178,6 +179,7 @@ class FollowController:
             self.followers=data.get('followers',[])
             location=data.get('location')
             if role=='host':
+                if data.get('key'): self.key=data['key']
                 self.status='Sharing · '+str(sum(f['connected'] for f in self.followers))+' connected' if location else 'Waiting for accurate GPS'
             elif location and 0<=self.clock()-location['updated']<=20 and location['accuracy']<=50:
                 self.target=Point(location['latitude'],location['longitude'])

@@ -127,12 +127,19 @@ class NavApp(HomeUI, App):
             firebase.get(key) for key in ("api_key", "project_id")) else None
 
         self.follow_session = None
-        follow_url = self.config_data.get('follow_api_url', '')
-        if follow_url and self.cloud:
-            from navapp.follow import FollowController
+        backend = self.config_data.get('follow_backend', 'firebase')
+        follow_client = None
+        if self.cloud and backend == 'firebase' and firebase.get('database_url'):
+            from navapp.realtime_follow import RealtimeFollowClient
+            follow_client = RealtimeFollowClient(firebase['database_url'], self.cloud)
+        elif self.cloud and backend == 'render' and self.config_data.get('follow_api_url'):
             from navapp.follow_client import FollowClient
-            self.follow_session = FollowController(FollowClient(follow_url,self.cloud), self.vm,
-                                                   self.dispatch_ui, self.refresh_follow, store=self.store)
+            follow_client = FollowClient(self.config_data['follow_api_url'], self.cloud)
+        if follow_client:
+            from navapp.follow import FollowController
+            self.follow_session = FollowController(follow_client, self.vm,
+                self.dispatch_ui, self.refresh_follow, store=self.store,
+                pending_key='follow_pending_stop:' + backend)
         theme.select(self.store.get("theme", "system"))
         Window.softinput_mode = "below_target"
         root = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(6))
