@@ -4,7 +4,7 @@ import re
 from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from .follow_errors import FollowError
-from .models import Point
+from .models import Point, Route
 from .geometry import distance
 from .shared_journey import snapshot, parse as parse_journey
 
@@ -33,6 +33,9 @@ class FollowController:
         self.last_route=0
         self.last_destination=None
         self.link_session=None
+        self.viewer_routes={}
+        self.published_viewer_route=None
+        self.last_viewer_poll=0
         self.host_route=()
         self.host_journey_revision=None
         self.shared_route_object=None
@@ -132,6 +135,7 @@ class FollowController:
         if not self.link_session: return
         sid=self.link_session['session_id']
         self.link_session=None
+        self.viewer_routes={}
         self.pending_link_stop=sid
         self.status='Stopping link sharing…';self.notify()
         if not defer and not self.busy: self.tick()
@@ -151,7 +155,19 @@ class FollowController:
     def clear_target(self):
         self.target=None
 
+    def receive_viewer_routes(self, followers):
+        routes={}
+        for follower in followers:
+            if not follower.get("connected") or not follower.get("journey"): continue
+            try:
+                destination, route=parse_journey(follower["journey"])
+                if destination == self.vm.destination: routes[follower["id"]]=route.points
+            except (ValueError,TypeError,KeyError): continue
+        self.viewer_routes=routes
+
     def clear_local(self):
+        self.viewer_routes={}
+        self.published_viewer_route=None
         if self.role == 'follower': self.vm.end_navigation()
         self.host_route=()
         self.host_journey_revision=None
@@ -248,7 +264,7 @@ class FollowController:
             if wait_reason:
                 self.status=wait_reason;self.notify()
             has_fix=bool(not wait_reason and now-self.last_link_upload>=5)
-            if needs_journey or has_fix:
+            if needs_journey or has_fix or now-self.last_viewer_poll>=5:
                 def upload():
                     if self.link_session is not link or self.paused: return {}
                     updated={}
@@ -259,11 +275,16 @@ class FollowController:
                         self.link_client.call('POST','/internal/host-location',{
                             'session_id':link['session_id'],'latitude':fix.point.latitude,
                             'longitude':fix.point.longitude,'accuracy':fix.accuracy,'timestamp':captured})
+                    updated['_followers']=self.link_client.call('GET',f"/sessions/{link['session_id']}").get('followers',[])
                     return updated
                 def uploaded(data):
+                    if self.link_session is not link: return
+                    self.last_viewer_poll=now
+                    self.receive_viewer_routes(data.get("_followers",[]))
+                    self.notify()
                     if has_fix and self.link_session is link and not self.paused:
                         self.last_link_upload=now
-                        self.status='Sharing live location';self.notify()
+                        self.status=f'Sharing live location - {len(self.viewer_routes)} viewer routes in orange';self.notify()
                     if data.get('_journey') and self.link_session is link:
                         link['journey']=data['_journey']
                         link['destination']=journey['destination']
@@ -274,6 +295,13 @@ class FollowController:
         sid,role=self.session,self.role
         fix=self.fix
         captured=self.fix_time
+        viewer_route=self.vm.route if role=="follower" else None
+        viewer_journey=None
+        if isinstance(viewer_route, Route) and viewer_route is not self.published_viewer_route and not self.vm.loading and self.last_destination == self.vm.destination:
+            try: viewer_journey=snapshot(viewer_route,self.vm.destination)
+            except (ValueError,TypeError):
+                self.status="Your route is too large to share with the host"
+                self.notify()
         def work():
             if self.session!=sid or self.paused:
                 raise FollowError('Sharing paused')
@@ -305,10 +333,14 @@ class FollowController:
                 else:
                     self.client.call('DELETE',f'/sessions/{sid}/location')
             data=self.client.call('GET',f'/sessions/{sid}')
+            if viewer_journey and data.get('destination') == viewer_journey['destination']:
+                self.client.call('PUT',f'/sessions/{sid}/viewer-route',viewer_journey)
+                data['_viewer_uploaded']=True
             if link_destination: data['_link_destination']=link_destination
             return data
         def complete(data):
             if self.paused: return
+            if data.pop("_viewer_uploaded",False): self.published_viewer_route=viewer_route
             updated_destination=data.pop('_link_destination',None)
             if self.link_session and updated_destination:
                 self.link_session['destination']=updated_destination

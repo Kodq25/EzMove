@@ -46,6 +46,9 @@ def main():
                 if error.status==403:return
                 raise
             raise RuntimeError('Security check failed: unauthorized operation allowed')
+        guest.call('PUT',path+'/viewer-route',changed)
+        assert host.call('GET',path)['followers'][0]['journey']==changed
+        denied(lambda:stranger.request('GET','sessions/'+sid+'/members/'+users[1].uid+'/journey'))
         denied(lambda:stranger.call('GET',path))
         denied(lambda:guest.request('GET','sessions/'+sid+'/secret'))
         for lat in (4.91,4.911):
@@ -60,7 +63,7 @@ def main():
         denied(lambda:guest.call('POST','/join',{'key':result['key']}))
         host.call('DELETE',path);session=None
         denied(lambda:guest.call('GET',path))
-        print('PASS live Firebase: create/join, shared route and destination updates, movement, pause, revoke, stop, unauthorized access')
+        print('PASS live Firebase: create/join, host and viewer routes, destination updates, movement, pause, revoke, stop, unauthorized access')
     except Exception as error:
         failed=True
         print('Live check failed:',type(error).__name__,str(error))

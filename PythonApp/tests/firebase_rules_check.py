@@ -54,6 +54,26 @@ class RulesTests(unittest.TestCase):
         self.host.call('DELETE','/session/host')
         self.denied(lambda:self.guest.request('GET','sessions/host/destination'))
 
+    def test_viewer_route_is_private_owned_and_removed_on_leave(self):
+        from navapp.models import Point, Route
+        from navapp.shared_journey import snapshot
+        journey=snapshot(Route((Point(5,-1),Point(5.01,-1)),1000,120),Point(5.01,-1))
+        data=self.host.call('POST','/link',{'minutes':5,'journey':journey})
+        self.guest.call('POST','/join',{'key':data['key']})
+        self.guest.call('PUT','/sessions/host/viewer-route',journey)
+        self.assertEqual(self.host.call('GET','/sessions/host')['followers'][0]['journey'],journey)
+        self.denied(lambda:self.stranger.request('GET','sessions/host/members/guest/journey'))
+        self.stranger.call('POST','/join',{'key':data['key']})
+        self.denied(lambda:self.stranger.request('GET','sessions/host/members/guest/journey'))
+        self.denied(lambda:self.stranger.request('PUT','sessions/host/members/guest/journey',journey))
+        wrong=snapshot(Route((Point(5,-1),Point(6,-1)),1000,120),Point(6,-1))
+        self.denied(lambda:self.guest.call('PUT','/sessions/host/viewer-route',wrong))
+        self.host.call('PUT','/session/host/journey',wrong)
+        self.guest.call('GET','/sessions/host') # heartbeat survives host destination change
+        self.guest.call('DELETE','/sessions/host/membership')
+        self.assertIsNone(self.host.request('GET','sessions/host/members/guest'))
+        self.denied(lambda:self.guest.call('PUT','/sessions/host/viewer-route',wrong))
+
     def test_shared_journey_permissions_and_updates(self):
         from navapp.models import Point, Route
         from navapp.shared_journey import snapshot

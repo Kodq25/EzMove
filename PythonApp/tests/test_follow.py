@@ -88,9 +88,10 @@ class FollowControllerTests(unittest.TestCase):
         self.c.link_session={'session_id':'abc','expires_at':2000,'destination':{'latitude':5,'longitude':-1}}
         self.c.on_fix(Fix(Point(5,-1),accuracy=100));self.c.tick()
         self.assertIn('accuracy',self.c.status)
-        self.c.link_client.call.assert_not_called()
+        self.drain()
+        self.c.link_client.call.assert_called_with('GET','/sessions/abc')
         self.c.on_fix(Fix(Point(5,-1),accuracy=5));self.c.tick();self.drain()
-        self.assertEqual(self.c.status,'Sharing live location')
+        self.assertIn('Sharing live location',self.c.status)
         self.now+=16;self.c.tick()
         self.assertIn('out of date',self.c.status)
 
@@ -131,10 +132,30 @@ class FollowControllerTests(unittest.TestCase):
         self.vm.session_id='route';self.vm.destination=Point(5.01,-1)
         self.c.link_session={'session_id':'host','expires_at':2000,'destination':{'latitude':5.01,'longitude':-1}}
         self.c.tick();self.drain()
-        args=self.c.link_client.call.call_args.args
+        args=self.c.link_client.call.call_args_list[0].args
         self.assertEqual(args[:2],('PUT','/session/host/journey'))
         self.assertEqual(args[2]['points'][1],[5.001,-1.001])
         self.c.link_client.call.reset_mock();self.c.tick();self.c.link_client.call.assert_not_called()
+
+
+    def test_viewer_publishes_route_once(self):
+        self.following();self.response()
+        self.vm.destination=Point(5.01,-1);self.c.last_destination=self.vm.destination
+        self.vm.route=Route((Point(5,-1),self.vm.destination),1000,120)
+        self.c.tick();self.drain()
+        self.assertEqual(self.client.call.call_args.args[:2],('PUT','/sessions/session/viewer-route'))
+        self.client.call.reset_mock();self.now+=5;self.c.tick();self.drain()
+        self.client.call.assert_called_once_with('GET','/sessions/session')
+
+    def test_host_filters_disconnected_and_old_destination_routes(self):
+        self.vm.destination=Point(5.01,-1)
+        route=Route((Point(5,-1),self.vm.destination),1000,120)
+        journey=snapshot(route,self.vm.destination)
+        self.c.receive_viewer_routes([{'id':'viewer','connected':True,'journey':journey},
+            {'id':'stale','connected':False,'journey':journey},
+            {'id':'wrong','connected':True,'journey':snapshot(route,Point(6,-1))}])
+        self.assertEqual(self.c.viewer_routes,{'viewer':route.points})
+        self.c.receive_viewer_routes([]);self.assertEqual(self.c.viewer_routes,{})
 
 
 class DynamicRouteTests(unittest.TestCase):

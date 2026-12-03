@@ -21,7 +21,7 @@ Opening the link in Android's browser works too; automatic Android app-link inte
 Authenticated clients can read only an exact invitation, never list invitations. Membership requires the matching secret.
 Members can read the host's destination and fresh location, but cannot read the secret or change the host's data.
 Stop Following removes membership. Stop Sharing deletes the session and invitation. Expiry is enforced by database rules.
-The viewer's GPS is used locally for routing; it is not published to the host in this flow.
+The viewer's GPS is used locally for routing. Joining publishes the calculated route (including its starting point) to the host under `members/<viewer uid>/journey`; other viewers cannot read it. Stop Following deletes the membership and its route.
 Location uploads require a recent fix accurate to 50 metres, and pause when the host app is in the background.
 The active-route requirement remains. Ending navigation ends sharing.
 Old four-digit PINs and Cloud Functions links are not compatible; create a new private link.
@@ -42,3 +42,5 @@ Old sessions without geometry still show their destination; generate a new link 
 Routes are limited to 12,000 points; oversized routes fail explicitly rather than showing a fabricated line.
 
 Web regression tests: `node --test web-app/tests/follow-routes.test.mjs`.
+
+Hosts see connected viewers' calculated routes in orange. Viewer heartbeat expiry hides inactive routes, and destination changes hide routes to the old destination. Viewers upload only when their route changes; failed web uploads retry.

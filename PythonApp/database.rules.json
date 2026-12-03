@@ -139,6 +139,48 @@
               },
               "$other": {
                 ".validate": false
+              },
+              "journey": {
+                ".validate": "newData.hasChildren(['points','destination','distance','duration','revision']) && newData.child('destination/latitude').val() == root.child('followV1/sessions').child($sid).child('destination/latitude').val() && newData.child('destination/longitude').val() == root.child('followV1/sessions').child($sid).child('destination/longitude').val()",
+                "points": {
+                  ".validate": "newData.hasChildren(['0','1'])",
+                  "$index": {
+                    "0": {
+                      ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+                    },
+                    "1": {
+                      ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+                    },
+                    "$other": {
+                      ".validate": false
+                    },
+                    ".validate": "$index.matches(/^(0|[1-9][0-9]{0,3}|1[01][0-9]{3})$/) && newData.hasChildren(['0','1'])"
+                  }
+                },
+                "destination": {
+                  ".validate": "newData.hasChildren(['latitude','longitude'])",
+                  "latitude": {
+                    ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+                  },
+                  "longitude": {
+                    ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+                  },
+                  "$other": {
+                    ".validate": false
+                  }
+                },
+                "distance": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0"
+                },
+                "duration": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0"
+                },
+                "revision": {
+                  ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)"
+                },
+                "$other": {
+                  ".validate": false
+                }
               }
             }
           },

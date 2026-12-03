@@ -46,6 +46,7 @@ tile_downloader.USER_AGENT = "NavApp-Python/1.0 (Android navigation)"
 class RouteLayer(MapLayer):
     points = ()
     host_points = ()
+    viewer_routes = {}
     fix = None
     heading = None
     target = None
@@ -65,6 +66,13 @@ class RouteLayer(MapLayer):
             if len(host_coordinates)>=4:
                 Color(.58,.20,.83,.85)
                 Line(points=host_coordinates,width=dp(5))
+            for route in self.viewer_routes.values():
+                viewer_coordinates=[]
+                for point in route:
+                    viewer_coordinates.extend(self.parent.get_window_xy_from(point.latitude,point.longitude,self.parent.zoom))
+                if len(viewer_coordinates)>=4:
+                    Color(1,.48,.08,.9)
+                    Line(points=viewer_coordinates,width=dp(4))
             if len(coordinates) >= 4:
                 Color(0.08, 0.48, 0.96, 0.95)
                 Line(points=coordinates, width=dp(3))
@@ -508,9 +516,10 @@ class NavApp(HomeUI, App):
         session=self.follow_session
         if not session: return
         self.follow_status.text=session.status
-        self.follow_status.height=dp(28) if session.role or session.pending_stop or session.busy else 0
+        self.follow_status.height=dp(28) if session.role or session.link_session or session.pending_stop or session.busy else 0
         self.route_layer.target=session.target
         self.route_layer.host_points=session.host_route
+        self.route_layer.viewer_routes=session.viewer_routes
         self.refresh()
         if hasattr(self,'follow_dialog_refresh'): self.follow_dialog_refresh()
 

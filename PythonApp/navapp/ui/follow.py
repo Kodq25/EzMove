@@ -190,10 +190,11 @@ def show_follow(app):
         body.clear_widgets(); guarded.clear()
         body.add_widget(text('Share your live location and destination with people you trust. Updates pause when this app is in the background.'))
         if session.role == 'follower':
-            body.add_widget(text('Purple shows the host?s planned route. Blue shows your route to the same destination.'))
+            body.add_widget(text('Purple shows the host planned route. Blue shows your route to the same destination.'))
             body.add_widget(DialogAction('Stop Following',session.stop,'danger'))
         elif link:
             body.add_widget(text('Your private Follow Me link',14,INK,True))
+            body.add_widget(text('Viewer routes appear in orange on your map.',12))
             body.add_widget(DialogField(text=link['link'],readonly=True))
             body.add_widget(text('Expires at '+datetime.fromtimestamp(link['expires_at']).strftime('%H:%M'),12))
             row(action('Copy Link',lambda:copy(link['link'],'Private link copied.')),
@@ -213,6 +214,7 @@ def show_follow(app):
             entry = DialogField(text=state['entry'],hint_text='Paste private sharing link')
             entry.bind(text=lambda w,v: (state.update(entry=v),update_buttons()))
             body.add_widget(entry)
+            body.add_widget(text('Joining shares your calculated route with the host until you stop following.',12))
             body.add_widget(action('Follow Private Link',lambda:session.join(state['entry']),
                 enabled=lambda:bool(state['entry'].strip()) and not session.role and not getattr(session,'pending_stop',None)))
         update_buttons(); resize()

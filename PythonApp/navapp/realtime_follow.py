@@ -69,6 +69,11 @@ class RealtimeFollowClient:
                     'expires_at':data['expires_at'], 'destination':value.get('destination'), 'journey':value.get('journey')}
         if method == 'DELETE' and path.startswith('/session/') and len(path.split('/')) == 3:
             return self.call('DELETE','/sessions/'+self.segment(path.rsplit('/',1)[-1]))
+        if method == 'PUT' and path.startswith('/sessions/') and path.endswith('/viewer-route'):
+            sid = self.segment(path.split('/')[2])
+            parse_journey(body)
+            self.request('PUT', 'sessions/'+sid+'/members/'+uid+'/journey', body)
+            return {'status':'active'}
         if method == 'PUT' and path.startswith('/session/') and path.endswith('/journey'):
             sid = self.segment(path.split('/')[2])
             destination, _ = parse_journey(body)
@@ -186,7 +191,7 @@ class RealtimeFollowClient:
             data = self.request('GET', root)
             if not data or data['meta']['expires'] <= self.clock()*1000:
                 raise FollowError('Session ended or expired.', 404)
-            followers = [{'id': member, 'connected': value['seen'] > (self.clock()-20)*1000}
+            followers = [{'id': member, 'connected': value['seen'] > (self.clock()-20)*1000, 'journey':value.get('journey')}
                          for member, value in data.get('members', {}).items()
                          if not data.get('revoked', {}).get(member)]
             location = data.get('location'); meta = data['meta']

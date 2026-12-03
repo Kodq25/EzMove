@@ -1,13 +1,64 @@
 {
   "redirects": [
-    { "source": "/api-portal", "destination": "/api-portal/", "permanent": false }
+    {
+      "source": "/api-portal",
+      "destination": "/api-portal/",
+      "permanent": false
+    }
   ],
   "rewrites": [
-    { "source": "/admin", "destination": "/admin.html" },
-    { "source": "/circle/:circleId", "destination": "/circle.html" },
-    { "source": "/api-portal/", "destination": "/portal/index.html" },
-    { "source": "/api-portal/:path*", "destination": "/portal/:path*" },
-    { "source": "/join", "destination": "/join.html" },
-    { "source": "/join/:sessionId", "destination": "/join.html" }
+    {
+      "source": "/admin",
+      "destination": "/admin.html"
+    },
+    {
+      "source": "/circle/:circleId",
+      "destination": "/circle.html"
+    },
+    {
+      "source": "/api-portal/",
+      "destination": "/portal/index.html"
+    },
+    {
+      "source": "/api-portal/:path*",
+      "destination": "/portal/:path*"
+    },
+    {
+      "source": "/join",
+      "destination": "/join.html"
+    },
+    {
+      "source": "/join/:sessionId",
+      "destination": "/join.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/join",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/join.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/follow-routes.mjs",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, max-age=0, must-revalidate"
+        }
+      ]
+    }
   ]
 }

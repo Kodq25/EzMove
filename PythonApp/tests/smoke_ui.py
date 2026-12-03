@@ -66,6 +66,9 @@ class SmokeApp(NavApp):
             assert len(self.route_layer.points) >= 2
             self.follow_session.host_route=(Point(4.9015,-1.7558),Point(4.899,-1.756),Point(4.895,-1.752))
             self.refresh_follow()
+            self.follow_session.viewer_routes={"viewer":self.vm.route.points}
+            self.refresh_follow()
+            assert self.route_layer.viewer_routes
             self.route_layer.reposition()
             assert len(self.route_layer.host_points)==3
             self.follow_session.host_route=()

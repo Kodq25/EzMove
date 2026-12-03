@@ -14,6 +14,7 @@ let map, watchId, refreshTimer, destination, destinationMarker, selfMarker, accu
 let lastRouteOrigin, lastSent = 0, participantId, authState;
 const otherMarkers = new Map();
 let hostRouteLine, hostRevision, currentFix, hostSummary = '';
+let pendingViewerJourney=null;
 let routeGeneration = 0, routeAbort, routePending = false, lastRouteAttempt = 0, joined = false, refreshBusy = false, viewGeneration = 0;
 let routeSummary = '', currentAccuracy = null, connectedCount = 0;
 
@@ -151,6 +152,13 @@ async function refreshState() {
     catch (_) { await databaseRequest('GET', `followV1/sessions/${sessionId}/meta`); }
     if (!joined || view !== viewGeneration) return;
     updateLocations({meta, destination:nextDestination, journey, participants:host ? {host:{...host,role:'host'}} : {}});
+    const pending=pendingViewerJourney;
+    if (pending && pending.destination.latitude===nextDestination.latitude && pending.destination.longitude===nextDestination.longitude) {
+      try {
+        await databaseRequest('PUT',`followV1/sessions/${sessionId}/members/${participantId}/journey`,pending);
+        if(pendingViewerJourney===pending) pendingViewerJourney=null;
+      } catch (_) { setMessage('Your route is visible here; sharing with the host will retry.'); }
+    }
     if (currentFix && currentAccuracy <= 50) requestRoute(currentFix[0],currentFix[1]);
   } catch (error) {
     if (!joined || view !== viewGeneration) return;
@@ -175,6 +183,7 @@ function updateLocations(state) {
   applyHostJourney(state.journey);
   if (state.destination && (state.destination.latitude !== destination.latitude || state.destination.longitude !== destination.longitude)) {
     destination = state.destination;
+    pendingViewerJourney=null;
     routeGeneration += 1; routeAbort?.abort(); routePending = false; lastRouteOrigin = null; lastRouteAttempt = 0;
     if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
     routeSummary = '';
@@ -232,6 +241,12 @@ async function requestRoute(lat, lon) {
     if (!joined || generation!==routeGeneration) return;
     if (!response.ok || data.code!=='Ok' || !validRoute(data.routes?.[0])) throw new Error('No driving route is available right now.');
     const route=data.routes[0];
+    const shared={points:route.geometry.coordinates.map(([lon,lat])=>[lat,lon]),destination:target,distance:route.distance,duration:route.duration};
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(shared)));
+    if (!joined || generation!==routeGeneration) return;
+    shared.revision=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+    pendingViewerJourney=validJourney(shared) ? shared : null;
+    if (!pendingViewerJourney) setMessage('This route is too large to share with the host.');
     if (routeLine) map.removeLayer(routeLine);
     routeLine=L.geoJSON(route.geometry,{style:{color:'#2563eb',weight:4,opacity:.95}}).addTo(map);
     lastRouteOrigin=origin;
@@ -246,6 +261,7 @@ async function requestRoute(lat, lon) {
   }
 }
 function endViewing(message='') {
+  pendingViewerJourney=null;
   joined=false;viewGeneration+=1;routeGeneration+=1;routeAbort?.abort();routePending=false;
   if (refreshTimer) clearInterval(refreshTimer);
   if (watchId!==undefined) navigator.geolocation.clearWatch(watchId);
