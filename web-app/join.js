@@ -1,4 +1,5 @@
 const config = window.EZMOVE_FIREBASE_CONFIG;
+const FOLLOW_ORIGIN = 'https://ezmovegh.vercel.app';
 const initialKey = location.hash.slice(1);
 if (initialKey) history.replaceState(null, '', location.pathname);
 let sessionId = '';
@@ -72,15 +73,24 @@ async function databaseRequest(method, path, value) {
 }
 function markerIcon(kind) { return L.divIcon({ className: '', html: `<div class="marker ${kind}"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] }); }
 
+function extractPrivateKey(value) {
+  const text = String(value || '').trim();
+  const candidates = text.match(/https:\/\/[^\s<>"']+/g) || [];
+  if (candidates.length !== 1) return '';
+  const candidate = candidates[0].replace(/[),.!?]+$/, '');
+  try {
+    const url = new URL(candidate);
+    if (url.origin !== FOLLOW_ORIGIN || url.pathname !== '/join' || url.search) return '';
+    const key = url.hash.slice(1);
+    return /^[A-Za-z0-9_-]{22}$/.test(key) ? key : '';
+  } catch (_) { return ''; }
+}
+
 pinForm.addEventListener('submit', async event => {
   event.preventDefault(); pinError.textContent = '';
-  let key = document.querySelector('#private-link').value.trim();
-  if (key.startsWith('https://')) {
-    try { const url = new URL(key); key = url.origin === location.origin && url.pathname === '/join' ? url.hash.slice(1) : ''; }
-    catch (_) { key = ''; }
-  }
-  if (!/^[A-Za-z0-9_-]{22}$/.test(key)) {
-    pinError.textContent = 'Paste the complete private sharing link.'; return;
+  const key = extractPrivateKey(document.querySelector('#private-link').value);
+  if (!key) {
+    pinError.textContent = 'Paste the complete EzMove private link, including the code after #.'; return;
   }
   if (!firebaseReady()) {
     pinError.textContent = 'The Firebase web app is not configured yet. Ask the site owner to add its Firebase web config.'; return;
@@ -88,7 +98,9 @@ pinForm.addEventListener('submit', async event => {
   pinError.textContent = 'Connecting to EzMove…';
   try {
     authState = await authenticate();
-    const invite = await databaseRequest('GET', `followV1/invites/${key}`);
+    let invite;
+    try { invite = await databaseRequest('GET', `followV1/invites/${key}`); }
+    catch (_) { throw new Error('This private link is invalid, expired, or no longer shared. Ask the host for a new link.'); }
     if (!invite || invite.expires <= Date.now()) throw new Error('This private link has expired.');
     sessionId = invite.host;
     if (sessionId === authState.uid) throw new Error('You cannot follow yourself.');
