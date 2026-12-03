@@ -10,15 +10,15 @@ function harness(fetch) {
  const elements=new Map(), lines=[], urls=[];
  const element=id=>{if(!elements.has(id))elements.set(id,{textContent:'',value:'',hidden:false,addEventListener(){}});return elements.get(id);};
  const bounds={extend(){return this;}};
- const layer=(type,data,opts)=>({type,data,opts,addTo(){lines.push(this);return this;},getBounds(){return bounds;}});
+ const layer=(type,data,opts)=>({type,data,opts,setLatLng(){return this;},setRadius(){return this;},bindTooltip(){return this;},addTo(){lines.push(this);return this;},getBounds(){return bounds;}});
  const map={removeLayer(){},fitBounds(){},remove(){},distance(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])*100000;}};
  let now=100000;
- const context=vm.createContext({crypto:webcrypto,TextEncoder,window:{EZMOVE_FIREBASE_CONFIG:{}},location:{hash:'',pathname:'/join',origin:'https://ezmove-web.vercel.app'},history:{replaceState(){}},document:{querySelector:element},URL,AbortController,setTimeout,clearTimeout,clearInterval,navigator:{geolocation:{clearWatch(){}}},Date:{now:()=>now},validJourney,validRoute,
- L:{polyline:(p,o)=>layer('host',p,o),geoJSON:(p,o)=>layer('viewer',p,o),divIcon:o=>o},
+ const context=vm.createContext({crypto:webcrypto,TextEncoder,window:{EZMOVE_FIREBASE_CONFIG:{}},location:{hash:'',pathname:'/join',origin:'https://ezmove-web.vercel.app'},history:{replaceState(){}},document:{querySelector:element},URL,URLSearchParams,AbortController,setTimeout,clearTimeout,clearInterval,navigator:{geolocation:{clearWatch(){}}},Date:{now:()=>now},validJourney,validRoute,
+ L:{marker:(p,o)=>layer('marker',p,o),circle:(p,o)=>layer('circle',p,o),polyline:(p,o)=>layer('host',p,o),geoJSON:(p,o)=>layer('viewer',p,o),divIcon:o=>o},
  fetch:async(url,options)=>{urls.push(url);return fetch(url,options);},testMap:map});
  let source=fs.readFileSync(new URL('../join.js',import.meta.url),'utf8').replace(/^\uFEFF?import [^\r\n]*\r?\n/,'');
  vm.runInContext(source+`\nmap=testMap;joined=true;destination={latitude:5.01,longitude:-1.01};
- globalThis.check={applyHostJourney,updateLocations,requestRoute,endViewing,refreshState,pending:()=>pendingViewerJourney,extractPrivateKey,setDatabase:fn=>databaseRequest=fn};`,context);
+ globalThis.check={onPosition,locationError,authenticate,setAuth:x=>authState=x,auth:()=>authState,joined:()=>joined,applyHostJourney,updateLocations,requestRoute,endViewing,refreshState,pending:()=>pendingViewerJourney,extractPrivateKey,setDatabase:fn=>databaseRequest=fn};`,context);
  return {api:context.check,lines,urls,elements,advance:()=>now+=11000};
 }
 test('host route renders without viewer GPS; reroute replaces geometry',()=>{
@@ -77,4 +77,28 @@ test('new and legacy sharing domains accepted; unrelated domains rejected',()=>{
  const h=harness(()=>{}), key='a'.repeat(22);
  for(const domain of ['ezmove-web.vercel.app','ezmovegh.vercel.app']) assert.equal(h.api.extractPrivateKey(`https://${domain}/join#${key}`),key);
  assert.equal(h.api.extractPrivateKey(`https://example.com/join#${key}`),'');
+});
+
+test('a 150 metre viewer fix calculates and queues an approximate route',async()=>{
+ const h=harness(async()=>({ok:true,json:async()=>({code:'Ok',routes:[route]})}));
+ await h.api.onPosition({timestamp:100000,coords:{latitude:5,longitude:-1,accuracy:150}});
+ assert.ok(h.api.pending());assert.match(h.elements.get('#summary').textContent,/Approximate start/);
+});
+test('denied browser location stays visible after a Firebase refresh',()=>{
+ const h=harness(()=>{});h.api.locationError({code:1});
+ h.api.updateLocations({journey,destination:journey.destination,participants:{}});
+ assert.match(h.elements.get('#summary').textContent,/Safari or Chrome/);
+});
+test('failed heartbeat does not expire a readable session',async()=>{
+ const h=harness(()=>{});
+ h.api.setDatabase(async(method)=>{if(method==='PATCH')throw Object.assign(Error('Denied'),{status:403});return {expires:999999};});
+ await h.api.refreshState();assert.equal(h.api.joined(),true);
+});
+test('failed token refresh keeps anonymous identity and shares one request',async()=>{
+ const h=harness(async()=>{throw Error('offline');});
+ h.api.setAuth({uid:'viewer',refreshToken:'refresh',expiresAt:0});
+ const results=await Promise.allSettled([h.api.authenticate(),h.api.authenticate()]);
+ assert.equal(results[0].status,'rejected');assert.equal(results[1].status,'rejected');
+ assert.equal(h.api.auth().uid,'viewer');assert.equal(h.urls.length,1);
+ assert.match(h.urls[0].toString(),/securetoken/);
 });

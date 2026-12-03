@@ -152,6 +152,18 @@ class FollowControllerTests(unittest.TestCase):
         self.client.call.reset_mock();self.now+=5;self.c.tick();self.drain()
         self.client.call.assert_called_once_with('GET','/sessions/session')
 
+    def test_automatic_arrival_keeps_sharing_until_selected_expiry(self):
+        self.c.link_client=Mock();self.c.link_client.call.return_value={'followers':[]}
+        self.vm.route=None;self.vm.destination=None;self.vm.session_id=None
+        self.vm.last_end_status='completed'
+        self.c.link_session={'session_id':'host','expires_at':2000,'destination':{'latitude':5.01,'longitude':-1}}
+        self.c.tick();self.drain()
+        self.assertIsNotNone(self.c.link_session)
+        self.c.link_client.call.assert_called_with('GET','/sessions/host')
+        self.now=2001;self.c.tick();self.drain()
+        self.assertIsNone(self.c.link_session)
+        self.c.link_client.call.assert_called_with('DELETE','/session/host')
+
     def test_host_filters_disconnected_and_old_destination_routes(self):
         self.vm.destination=Point(5.01,-1)
         route=Route((Point(5,-1),self.vm.destination),1000,120)

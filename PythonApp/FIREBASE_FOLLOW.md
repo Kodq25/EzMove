@@ -23,7 +23,7 @@ Members can read the host's destination and fresh location, but cannot read the 
 Stop Following removes membership. Stop Sharing deletes the session and invitation. Expiry is enforced by database rules.
 The viewer's GPS is used locally for routing. Joining publishes the calculated route (including its starting point) to the host under `members/<viewer uid>/journey`; other viewers cannot read it. Stop Following deletes the membership and its route.
 Location uploads require a recent fix accurate to 50 metres, and pause when the host app is in the background.
-The active-route requirement remains. Ending navigation ends sharing.
+An active route is required to create a link. Automatic arrival keeps sharing until the selected expiry; explicitly ending navigation or stopping sharing ends it.
 Old four-digit PINs and Cloud Functions links are not compatible; create a new private link.
 
 ## Verification
@@ -44,3 +44,5 @@ Routes are limited to 12,000 points; oversized routes fail explicitly rather tha
 Web regression tests: `node --test web-app/tests/follow-routes.test.mjs`.
 
 Hosts see connected viewers' calculated routes in orange. Viewer heartbeat expiry hides inactive routes, and destination changes hide routes to the old destination. Viewers upload only when their route changes; failed web uploads retry.
+
+The web viewer accepts fresh approximate locations up to 1 km accuracy for route planning and labels starts above 50 m as approximate. Host live-location uploads keep the original 50 m quality gate. Location denial remains visible with a retry control and guidance to use Safari or Chrome.

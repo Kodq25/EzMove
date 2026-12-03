@@ -157,11 +157,12 @@ class FollowController:
 
     def receive_viewer_routes(self, followers):
         routes={}
+        meeting=self.vm.destination or (Point(**self.link_session['destination']) if self.link_session else None)
         for follower in followers:
             if not follower.get("connected") or not follower.get("journey"): continue
             try:
                 destination, route=parse_journey(follower["journey"])
-                if destination == self.vm.destination: routes[follower["id"]]=route.points
+                if destination == meeting: routes[follower["id"]]=route.points
             except (ValueError,TypeError,KeyError): continue
         self.viewer_routes=routes
 
@@ -218,7 +219,7 @@ class FollowController:
     def tick(self,*_):
         if self.closed: return
         now=self.clock()
-        if self.link_session and (not self.vm.session_id or not self.vm.route or not self.vm.destination):
+        if self.link_session and (not self.vm.session_id or not self.vm.route or not self.vm.destination) and getattr(self.vm,"last_end_status",None) != "completed":
             self.stop_link()
         if self.link_session and now>=self.link_session['expires_at']:
             self.stop_link()
@@ -256,7 +257,7 @@ class FollowController:
         if self.link_session and not self.paused and not self.session:
             link=self.link_session;fix=self.fix;captured=self.fix_time;destination=self.vm.destination
             route=self.vm.route
-            needs_journey=route is not self.shared_route_object or destination != Point(**link['destination'])
+            needs_journey=bool(route and destination and (route is not self.shared_route_object or destination != Point(**link['destination'])))
             try: journey=snapshot(route,destination) if needs_journey else None
             except (ValueError,TypeError) as error:
                 self.status=str(error);self.notify();return

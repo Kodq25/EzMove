@@ -16,6 +16,9 @@ const otherMarkers = new Map();
 let hostRouteLine, hostRevision, currentFix, hostSummary = '';
 let pendingViewerJourney=null;
 let routeGeneration = 0, routeAbort, routePending = false, lastRouteAttempt = 0, joined = false, refreshBusy = false, viewGeneration = 0;
+let locationMessage='Allow location access to calculate your route.', currentFixTime=0;
+const VIEWER_ACCURACY_LIMIT=1000;
+function usableViewerFix(){return currentFix && Date.now()-currentFixTime<=30000 && currentAccuracy<=VIEWER_ACCURACY_LIMIT;}
 let routeSummary = '', currentAccuracy = null, connectedCount = 0;
 
 function firebaseReady() {
@@ -38,28 +41,31 @@ async function authRequest(url, body, form = false) {
   if (!response.ok) throw new Error(result.error?.message || 'Firebase sign-in failed.');
   return result;
 }
-async function authenticate() {
-  const saved = sessionStorage.getItem('ezmove-follow-auth');
-  if (saved) {
-    try {
-      const old = JSON.parse(saved);
-      if (old.refreshToken && Date.now() < old.expiresAt - 60000) return old;
-      if (old.refreshToken) {
-        const refreshed = await authRequest(endpoint('https://securetoken.googleapis.com/v1/token', { key: config.apiKey }), {
-          grant_type: 'refresh_token', refresh_token: old.refreshToken,
-        }, true);
-        const next = { uid: refreshed.user_id, idToken: refreshed.id_token,
-          refreshToken: refreshed.refresh_token, expiresAt: Date.now() + Number(refreshed.expires_in) * 1000 };
-        sessionStorage.setItem('ezmove-follow-auth', JSON.stringify(next));
-        return next;
-      }
-    } catch (_) { sessionStorage.removeItem('ezmove-follow-auth'); }
-  }
-  const created = await authRequest(endpoint('https://identitytoolkit.googleapis.com/v1/accounts:signUp', { key: config.apiKey }), { returnSecureToken: true });
-  const state = { uid: created.localId, idToken: created.idToken, refreshToken: created.refreshToken,
-    expiresAt: Date.now() + Number(created.expiresIn) * 1000 };
-  sessionStorage.setItem('ezmove-follow-auth', JSON.stringify(state));
+let authenticationJob=null;
+function saveAuth(state) {
+  authState=state;
+  try { sessionStorage.setItem('ezmove-follow-auth',JSON.stringify(state)); } catch (_) {}
   return state;
+}
+async function authenticate() {
+  if(authenticationJob) return authenticationJob;
+  authenticationJob=(async()=>{
+    let old=authState;
+    if(!old) { try { old=JSON.parse(sessionStorage.getItem('ezmove-follow-auth')||'null'); } catch (_) {} }
+    if(old?.refreshToken) {
+      if(Date.now()<old.expiresAt-60000) return saveAuth(old);
+      // A failed refresh must not silently create a different anonymous user.
+      const refreshed=await authRequest(endpoint('https://securetoken.googleapis.com/v1/token',{key:config.apiKey}),
+        {grant_type:'refresh_token',refresh_token:old.refreshToken},true);
+      if(refreshed.user_id!==old.uid) throw new Error('Sign-in identity changed. Reopen your private link.');
+      return saveAuth({uid:refreshed.user_id,idToken:refreshed.id_token,refreshToken:refreshed.refresh_token,
+        expiresAt:Date.now()+Number(refreshed.expires_in)*1000});
+    }
+    const created=await authRequest(endpoint('https://identitytoolkit.googleapis.com/v1/accounts:signUp',{key:config.apiKey}),{returnSecureToken:true});
+    return saveAuth({uid:created.localId,idToken:created.idToken,refreshToken:created.refreshToken,
+      expiresAt:Date.now()+Number(created.expiresIn)*1000});
+  })();
+  try { return await authenticationJob; } finally { authenticationJob=null; }
 }
 function databaseUrl(path) {
   const base = config.databaseURL.replace(/\/$/, '');
@@ -72,7 +78,10 @@ async function databaseRequest(method, path, value) {
     ...(value === undefined ? {} : { body: JSON.stringify(value) }),
   });
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'Session ended or access was revoked.' : 'Firebase connection interrupted.');
+  if (!response.ok) {
+    const error=new Error('Firebase connection interrupted. Retrying...');
+    error.status=response.status;throw error;
+  }
   return result;
 }
 function markerIcon(kind) { return L.divIcon({ className: '', html: `<div class="marker ${kind}"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] }); }
@@ -105,7 +114,7 @@ pinForm.addEventListener('submit', async event => {
     let invite;
     try { invite = await databaseRequest('GET', `followV1/invites/${key}`); }
     catch (_) { throw new Error('This private link is invalid, expired, or no longer shared. Ask the host for a new link.'); }
-    if (!invite || invite.expires <= Date.now()) throw new Error('This private link has expired.');
+    if (!invite) throw new Error('This private link has expired.');
     sessionId = invite.host;
     if (sessionId === authState.uid) throw new Error('You cannot follow yourself.');
     participantId = authState.uid;
@@ -128,11 +137,20 @@ function startMap() {
     .bindTooltip('Shared destination', { permanent: true, direction: 'top', className: 'destination-label' });
   refreshState();
   refreshTimer = setInterval(refreshState, 2500);
+  requestLocation();
+}
+function locationError(error){
+  locationMessage=error.code===1 ? 'Location access denied. Open this link in Safari or Chrome and allow location.' : 'Location unavailable. Open in Safari or Chrome, or tap Use my location to retry.';
+  renderSummary();
+}
+function requestLocation(){
+  if(!joined)return;
   if ('geolocation' in navigator) {
+    if(watchId!==undefined)navigator.geolocation.clearWatch(watchId);
     watchId = navigator.geolocation.watchPosition(onPosition,
       error => setMessage(error.code === 1 ? 'Location permission is needed to show your position and route.' : 'Waiting for an accurate GPS fix…'),
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
-  } else setMessage('This browser does not support location sharing.');
+  } else locationError({code:1});
 }
 async function refreshState() {
   if (!joined || refreshBusy) return;
@@ -145,7 +163,7 @@ async function refreshState() {
       databaseRequest('GET', `followV1/sessions/${sessionId}/journey`),
     ]);
     if (!joined || view !== viewGeneration) return;
-    if (!meta || meta.expires <= Date.now()) { endViewing('This sharing session has ended.'); return; }
+    if (!meta) { endViewing('This sharing session has ended.'); return; }
     const nextDestination = journey?.destination || await databaseRequest('GET', `followV1/sessions/${sessionId}/destination`);
     let host = null;
     try { host = await databaseRequest('GET', `followV1/sessions/${sessionId}/location`); }
@@ -159,13 +177,23 @@ async function refreshState() {
         if(pendingViewerJourney===pending) pendingViewerJourney=null;
       } catch (_) { setMessage('Your route is visible here; sharing with the host will retry.'); }
     }
-    if (currentFix && currentAccuracy <= 50) requestRoute(currentFix[0],currentFix[1]);
+    if (usableViewerFix()) requestRoute(currentFix[0],currentFix[1]);
   } catch (error) {
     if (!joined || view !== viewGeneration) return;
     for (const marker of otherMarkers.values()) map.removeLayer(marker);
     otherMarkers.clear();
-    if (error.message === 'Session ended or access was revoked.') endViewing(error.message);
-    else setMessage(error.message);
+    if (error.status===401 || error.status===403) {
+      try {
+        const meta=await databaseRequest('GET',`followV1/sessions/${sessionId}/meta`);
+        if(!joined || view!==viewGeneration)return;
+        if(!meta)endViewing('The host ended sharing or the selected duration has elapsed.');
+        else setMessage('Sharing is still active. Reconnecting...');
+      } catch(checkError) {
+        if(!joined || view!==viewGeneration)return;
+        if(checkError.status===401 || checkError.status===403)endViewing('Sharing ended, expired, or your access was removed. Ask the host to check their sharing session.');
+        else setMessage('Connection interrupted. Reconnecting...');
+      }
+    } else setMessage(error.message);
   } finally { refreshBusy = false; }
 }
 function applyHostJourney(journey) {
@@ -188,7 +216,7 @@ function updateLocations(state) {
     if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
     routeSummary = '';
     if (destinationMarker) destinationMarker.setLatLng([destination.latitude, destination.longitude]);
-    if (currentFix && currentAccuracy <= 50) requestRoute(currentFix[0],currentFix[1]);
+    if (usableViewerFix()) requestRoute(currentFix[0],currentFix[1]);
   }
   const visible = new Set();
   for (const [id, person] of Object.entries(state.participants || {})) {
@@ -207,22 +235,25 @@ function renderSummary() {
   const others = `${connectedCount} other participant${connectedCount === 1 ? '' : 's'}`;
   const accuracy = currentAccuracy == null ? '' : ` · ${Math.round(currentAccuracy)} m GPS accuracy`;
   document.querySelector('#host-summary').textContent = hostSummary;
-  summary.textContent = `${routeSummary || 'Route details appear when your GPS is ready.'}${accuracy} · ${others}`;
+  summary.textContent = `${routeSummary || locationMessage}${accuracy} · ${others}`;
 }
 async function onPosition(position) {
   if (!joined) return;
   const { latitude, longitude, accuracy } = position.coords;
+  if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(accuracy)||accuracy<0||Math.abs(latitude)>90||Math.abs(longitude)>180)return;
+  if(position.timestamp && Date.now()-position.timestamp>30000)return;
   const here = [latitude, longitude], firstFix = !selfMarker;
   if (firstFix) selfMarker = L.marker(here, { icon: markerIcon('self') }).addTo(map).bindTooltip('Your location');
   selfMarker.setLatLng(here);
   if (firstFix) map.fitBounds(hostRouteLine ? hostRouteLine.getBounds().extend(here) : [here, [destination.latitude,destination.longitude]], {paddingTopLeft:[36,36],paddingBottomRight:[36,220],maxZoom:15});
   if (!accuracyRing) accuracyRing = L.circle(here, { radius: accuracy, color: '#1478e8', fillOpacity: .1, weight: 1 }).addTo(map);
   accuracyRing.setLatLng(here).setRadius(accuracy);
-  currentAccuracy = accuracy; currentFix = here;
+  currentAccuracy = accuracy; currentFix = here;currentFixTime=Date.now();
+  locationMessage=accuracy<=VIEWER_ACCURACY_LIMIT ? "Calculating a route from your approximate position..." : "Location is too imprecise. Open in Safari or Chrome and enable precise location.";
   renderSummary();
-  setMessage(accuracy <= 50 ? `Your GPS accuracy is about ${Math.round(accuracy)} m.` : `GPS accuracy is ${Math.round(accuracy)} m; waiting for a better fix.`);
-  if (accuracy <= 50) {
-    requestRoute(latitude, longitude);
+  setMessage(accuracy <= VIEWER_ACCURACY_LIMIT ? `Your GPS accuracy is about ${Math.round(accuracy)} m.` : `GPS accuracy is ${Math.round(accuracy)} m; waiting for a better fix.`);
+  if (accuracy <= VIEWER_ACCURACY_LIMIT) {
+    return requestRoute(latitude, longitude);
   }
 }
 async function requestRoute(lat, lon) {
@@ -250,7 +281,7 @@ async function requestRoute(lat, lon) {
     if (routeLine) map.removeLayer(routeLine);
     routeLine=L.geoJSON(route.geometry,{style:{color:'#2563eb',weight:4,opacity:.95}}).addTo(map);
     lastRouteOrigin=origin;
-    routeSummary=`Your route: ${(route.distance/1000).toFixed(1)} km - about ${Math.max(1,Math.round(route.duration/60))} min`;
+    routeSummary=`${currentAccuracy>50?'Approximate start - ':''}Your route: ${(route.distance/1000).toFixed(1)} km - about ${Math.max(1,Math.round(route.duration/60))} min`;
     renderSummary();
   } catch (error) {
     if (!joined || generation!==routeGeneration) return;
@@ -273,3 +304,5 @@ document.querySelector('#stop').addEventListener('click',async()=>{
   endViewing();
   try { if (uid) await databaseRequest('DELETE',`followV1/sessions/${leaving}/members/${uid}`); } catch (_) {}
 });
+
+document.querySelector('#locate').addEventListener('click',requestLocation);

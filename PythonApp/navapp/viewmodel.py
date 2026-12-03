@@ -28,6 +28,7 @@ class MapViewModel:
         self.future = None
         self.dynamic = False
         self.dynamic_target = None
+        self.last_end_status = None
         self.preview = False
         self.preview_query = None
         self.last_off_route = False
@@ -169,6 +170,7 @@ class MapViewModel:
         # Commit first: a failed write must not silently lose the active session.
         if self.session_id:
             self.store.end_session(self.session_id, status)
+        self.last_end_status = status
         self.generation += 1
         if self.future:
             self.future.cancel()
