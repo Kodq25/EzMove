@@ -45,6 +45,7 @@ tile_downloader.USER_AGENT = "NavApp-Python/1.0 (Android navigation)"
 
 class RouteLayer(MapLayer):
     points = ()
+    host_points = ()
     fix = None
     heading = None
     target = None
@@ -57,7 +58,13 @@ class RouteLayer(MapLayer):
         coordinates = []
         for point in self.points:
             coordinates.extend(self.parent.get_window_xy_from(point.latitude, point.longitude, self.parent.zoom))
+        host_coordinates=[]
+        for point in self.host_points:
+            host_coordinates.extend(self.parent.get_window_xy_from(point.latitude,point.longitude,self.parent.zoom))
         with self.canvas:
+            if len(host_coordinates)>=4:
+                Color(.58,.20,.83,.85)
+                Line(points=host_coordinates,width=dp(5))
             if len(coordinates) >= 4:
                 Color(0.08, 0.48, 0.96, 0.95)
                 Line(points=coordinates, width=dp(3))
@@ -503,6 +510,7 @@ class NavApp(HomeUI, App):
         self.follow_status.text=session.status
         self.follow_status.height=dp(28) if session.role or session.pending_stop or session.busy else 0
         self.route_layer.target=session.target
+        self.route_layer.host_points=session.host_route
         self.refresh()
         if hasattr(self,'follow_dialog_refresh'): self.follow_dialog_refresh()
 
@@ -579,7 +587,7 @@ class NavApp(HomeUI, App):
             if hasattr(self,'sponsored_banner'):
                 self.sponsored_banner.opacity=0
                 self.sponsored_banner.disabled=True
-        if (not vm.destination or vm.dynamic) and self.destination_marker:
+        if not vm.destination and self.destination_marker:
             self.map.remove_marker(self.destination_marker)
             self.destination_marker = None
         if self.screens.current != 'map':
@@ -593,7 +601,7 @@ class NavApp(HomeUI, App):
             if getattr(self, '_last_map_center', None) != center:
                 self.map.center_on(*center)
                 self._last_map_center = center
-        if vm.destination and not vm.dynamic:
+        if vm.destination:
             if self.destination_marker is None:
                 self.destination_marker = MapMarker(lat=vm.destination.latitude, lon=vm.destination.longitude)
                 self.map.add_marker(self.destination_marker)

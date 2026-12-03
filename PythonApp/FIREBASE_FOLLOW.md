@@ -30,3 +30,15 @@ Old four-digit PINs and Cloud Functions links are not compatible; create a new p
 
 Run the app unit tests from `PythonApp` and `tests/firebase_rules_check.py` against the Firebase Database emulator.
 `tools/verify_firebase_follow.py --live` uses disposable identities and cleans them up after the explicit live check.
+
+## Common-destination routes
+
+New links include the host's actual planned route in `sessions/<uid>/journey`.
+Purple shows that route; blue shows the viewer's independently calculated driving route
+from their GPS position to the same destination. Host movement does not change the
+viewer's destination. Host reroutes update the shared geometry and destination together.
+The host route remains visible without viewer GPS; viewer routing requires location permission.
+Old sessions without geometry still show their destination; generate a new link to share the route.
+Routes are limited to 12,000 points; oversized routes fail explicitly rather than showing a fabricated line.
+
+Web regression tests: `node --test web-app/tests/follow-routes.test.mjs`.

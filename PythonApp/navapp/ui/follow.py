@@ -190,7 +190,7 @@ def show_follow(app):
         body.clear_widgets(); guarded.clear()
         body.add_widget(text('Share your live location and destination with people you trust. Updates pause when this app is in the background.'))
         if session.role == 'follower':
-            body.add_widget(text('Following the host. Your route updates as their location changes.'))
+            body.add_widget(text('Purple shows the host?s planned route. Blue shows your route to the same destination.'))
             body.add_widget(DialogAction('Stop Following',session.stop,'danger'))
         elif link:
             body.add_widget(text('Your private Follow Me link',14,INK,True))

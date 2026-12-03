@@ -1,3 +1,4 @@
+import { validJourney, validRoute } from './follow-routes.mjs';
 const config = window.EZMOVE_FIREBASE_CONFIG;
 const FOLLOW_ORIGIN = 'https://ezmovegh.vercel.app';
 const initialKey = location.hash.slice(1);
@@ -12,6 +13,8 @@ const connection = document.querySelector('#connection');
 let map, watchId, refreshTimer, destination, destinationMarker, selfMarker, accuracyRing, routeLine;
 let lastRouteOrigin, lastSent = 0, participantId, authState;
 const otherMarkers = new Map();
+let hostRouteLine, hostRevision, currentFix, hostSummary = '';
+let routeGeneration = 0, routeAbort, routePending = false, lastRouteAttempt = 0, joined = false, refreshBusy = false, viewGeneration = 0;
 let routeSummary = '', currentAccuracy = null, connectedCount = 0;
 
 function firebaseReady() {
@@ -109,13 +112,14 @@ pinForm.addEventListener('submit', async event => {
     destination = await databaseRequest('GET', `followV1/sessions/${sessionId}/destination`);
     if (!destination) throw new Error('This session has no shared route destination.');
     joinCard.hidden = true; mapScreen.hidden = false;
-    startMap();
+    joined = true; viewGeneration += 1; startMap();
   } catch (error) { pinError.textContent = error.message; }
 });
 
 document.querySelector('#private-link').value = initialKey ? location.origin+'/join#'+initialKey : '';
 
 function startMap() {
+  hostRouteLine = null; hostRevision = null; currentFix = null; hostSummary = ''; lastRouteAttempt = 0;
   selfMarker = null; destinationMarker = null; accuracyRing = null; routeLine = null; lastRouteOrigin = null; otherMarkers.clear(); routeSummary = '';
   map = L.map('map').setView([destination.latitude, destination.longitude], 14);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
@@ -130,29 +134,52 @@ function startMap() {
   } else setMessage('This browser does not support location sharing.');
 }
 async function refreshState() {
+  if (!joined || refreshBusy) return;
+  refreshBusy = true;
+  const view = viewGeneration;
   try {
     await databaseRequest('PATCH', `followV1/sessions/${sessionId}/members/${participantId}`, {seen:{'.sv':'timestamp'}});
-    const [meta, nextDestination] = await Promise.all([
+    const [meta, journey] = await Promise.all([
       databaseRequest('GET', `followV1/sessions/${sessionId}/meta`),
-      databaseRequest('GET', `followV1/sessions/${sessionId}/destination`),
+      databaseRequest('GET', `followV1/sessions/${sessionId}/journey`),
     ]);
-    if (!meta || meta.expires <= Date.now()) throw new Error('This sharing session has ended.');
+    if (!joined || view !== viewGeneration) return;
+    if (!meta || meta.expires <= Date.now()) { endViewing('This sharing session has ended.'); return; }
+    const nextDestination = journey?.destination || await databaseRequest('GET', `followV1/sessions/${sessionId}/destination`);
     let host = null;
     try { host = await databaseRequest('GET', `followV1/sessions/${sessionId}/location`); }
     catch (_) { await databaseRequest('GET', `followV1/sessions/${sessionId}/meta`); }
-    const state = { meta, destination:nextDestination, participants: host ? {host:{...host,role:'host'}} : {} };
-    updateLocations(state);
+    if (!joined || view !== viewGeneration) return;
+    updateLocations({meta, destination:nextDestination, journey, participants:host ? {host:{...host,role:'host'}} : {}});
+    if (currentFix && currentAccuracy <= 50) requestRoute(currentFix[0],currentFix[1]);
   } catch (error) {
+    if (!joined || view !== viewGeneration) return;
     for (const marker of otherMarkers.values()) map.removeLayer(marker);
     otherMarkers.clear();
-    setMessage(error.message);
-  }
+    if (error.message === 'Session ended or access was revoked.') endViewing(error.message);
+    else setMessage(error.message);
+  } finally { refreshBusy = false; }
+}
+function applyHostJourney(journey) {
+  if (!journey) { hostSummary = 'Host route not shared yet. Ask the host to create a new link.'; return; }
+  if (!validJourney(journey)) { hostSummary = 'The shared host route is invalid.'; return; }
+  if (journey.revision === hostRevision) return;
+  const first = !hostRouteLine;
+  if (hostRouteLine) map.removeLayer(hostRouteLine);
+  hostRouteLine = L.polyline(journey.points,{color:'#9333ea',weight:7,opacity:.8,dashArray:'10 5'}).addTo(map);
+  hostRevision = journey.revision;
+  hostSummary = `Host planned route: ${(journey.distance/1000).toFixed(1)} km - about ${Math.max(1,Math.round(journey.duration/60))} min`;
+  if (first && !selfMarker) map.fitBounds(hostRouteLine.getBounds(),{paddingTopLeft:[36,36],paddingBottomRight:[36,220],maxZoom:16});
 }
 function updateLocations(state) {
+  applyHostJourney(state.journey);
   if (state.destination && (state.destination.latitude !== destination.latitude || state.destination.longitude !== destination.longitude)) {
     destination = state.destination;
+    routeGeneration += 1; routeAbort?.abort(); routePending = false; lastRouteOrigin = null; lastRouteAttempt = 0;
+    if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+    routeSummary = '';
     if (destinationMarker) destinationMarker.setLatLng([destination.latitude, destination.longitude]);
-    if (selfMarker) requestRoute(selfMarker.getLatLng().lat, selfMarker.getLatLng().lng);
+    if (currentFix && currentAccuracy <= 50) requestRoute(currentFix[0],currentFix[1]);
   }
   const visible = new Set();
   for (const [id, person] of Object.entries(state.participants || {})) {
@@ -170,39 +197,63 @@ function updateLocations(state) {
 function renderSummary() {
   const others = `${connectedCount} other participant${connectedCount === 1 ? '' : 's'}`;
   const accuracy = currentAccuracy == null ? '' : ` · ${Math.round(currentAccuracy)} m GPS accuracy`;
+  document.querySelector('#host-summary').textContent = hostSummary;
   summary.textContent = `${routeSummary || 'Route details appear when your GPS is ready.'}${accuracy} · ${others}`;
 }
 async function onPosition(position) {
+  if (!joined) return;
   const { latitude, longitude, accuracy } = position.coords;
   const here = [latitude, longitude], firstFix = !selfMarker;
   if (firstFix) selfMarker = L.marker(here, { icon: markerIcon('self') }).addTo(map).bindTooltip('Your location');
   selfMarker.setLatLng(here);
-  if (firstFix) map.fitBounds([here, [destination.latitude, destination.longitude]], { padding: [36, 36], maxZoom: 15 });
+  if (firstFix) map.fitBounds(hostRouteLine ? hostRouteLine.getBounds().extend(here) : [here, [destination.latitude,destination.longitude]], {paddingTopLeft:[36,36],paddingBottomRight:[36,220],maxZoom:15});
   if (!accuracyRing) accuracyRing = L.circle(here, { radius: accuracy, color: '#1478e8', fillOpacity: .1, weight: 1 }).addTo(map);
   accuracyRing.setLatLng(here).setRadius(accuracy);
-  currentAccuracy = accuracy;
+  currentAccuracy = accuracy; currentFix = here;
+  renderSummary();
   setMessage(accuracy <= 50 ? `Your GPS accuracy is about ${Math.round(accuracy)} m.` : `GPS accuracy is ${Math.round(accuracy)} m; waiting for a better fix.`);
   if (accuracy <= 50) {
-    if (!lastRouteOrigin || map.distance(here, lastRouteOrigin) >= 20) { lastRouteOrigin = here; requestRoute(latitude, longitude); }
+    requestRoute(latitude, longitude);
   }
 }
 async function requestRoute(lat, lon) {
-  const url = `https://router.project-osrm.org/route/v1/driving/${lon},${lat};${destination.longitude},${destination.latitude}?overview=full&geometries=geojson`;
+  if (!joined || !destination || routePending) return;
+  const origin=[lat,lon], now=Date.now();
+  if (lastRouteOrigin && map.distance(origin,lastRouteOrigin)<20) return;
+  if (now-lastRouteAttempt<10000) return;
+  lastRouteAttempt=now; routePending=true;
+  const generation=++routeGeneration, target={...destination};
+  routeAbort=new AbortController();
+  const controller=routeAbort, timer=setTimeout(()=>controller.abort(),15000);
+  routeSummary='Calculating your route to the shared destination...';renderSummary();
+  const url=`https://router.project-osrm.org/route/v1/driving/${lon},${lat};${target.longitude},${target.latitude}?overview=full&geometries=geojson`;
   try {
-    const response = await fetch(url), data = await response.json();
-    if (!response.ok || data.code !== 'Ok' || !data.routes?.length) return;
-    const route = data.routes[0];
+    const response=await fetch(url,{signal:controller.signal}), data=await response.json();
+    if (!joined || generation!==routeGeneration) return;
+    if (!response.ok || data.code!=='Ok' || !validRoute(data.routes?.[0])) throw new Error('No driving route is available right now.');
+    const route=data.routes[0];
     if (routeLine) map.removeLayer(routeLine);
-    routeLine = L.geoJSON(route.geometry, { style: { color: '#126a91', weight: 5, opacity: .82 } }).addTo(map);
-    routeSummary = `${(route.distance / 1000).toFixed(1)} km to destination · about ${Math.max(1, Math.round(route.duration / 60))} min`;
+    routeLine=L.geoJSON(route.geometry,{style:{color:'#2563eb',weight:4,opacity:.95}}).addTo(map);
+    lastRouteOrigin=origin;
+    routeSummary=`Your route: ${(route.distance/1000).toFixed(1)} km - about ${Math.max(1,Math.round(route.duration/60))} min`;
     renderSummary();
-  } catch (_) { /* Routing can recover on the next GPS update. */ }
+  } catch (error) {
+    if (!joined || generation!==routeGeneration) return;
+    routeSummary='Your route could not be loaded. Retrying when connected.';renderSummary();
+  } finally {
+    clearTimeout(timer);
+    if (generation===routeGeneration) routePending=false;
+  }
 }
-document.querySelector('#stop').addEventListener('click', async () => {
+function endViewing(message='') {
+  joined=false;viewGeneration+=1;routeGeneration+=1;routeAbort?.abort();routePending=false;
   if (refreshTimer) clearInterval(refreshTimer);
-  if (watchId !== undefined) navigator.geolocation.clearWatch(watchId);
-  try { if (participantId) await databaseRequest('DELETE', `followV1/sessions/${sessionId}/members/${participantId}`); } catch (_) {}
-  if (map) map.remove();
-  mapScreen.hidden = true; joinCard.hidden = false;
-  pinForm.reset(); setMessage('');
+  if (watchId!==undefined) navigator.geolocation.clearWatch(watchId);
+  if (map) { map.remove();map=null; }
+  mapScreen.hidden=true;joinCard.hidden=false;pinError.textContent=message;
+}
+document.querySelector('#stop').addEventListener('click',async()=>{
+  const leaving=sessionId, uid=participantId;
+  endViewing();
+  try { if (uid) await databaseRequest('DELETE',`followV1/sessions/${leaving}/members/${uid}`); } catch (_) {}
 });

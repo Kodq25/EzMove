@@ -181,6 +181,49 @@
             "$other": {
               ".validate": false
             }
+          },
+          "journey": {
+            ".read": "auth != null && root.child('followV1').child('sessions').child($sid).child('meta/expires').val() > now && root.child('followV1').child('sessions').child($sid).child('members').child(auth.uid).exists() && !root.child('followV1').child('sessions').child($sid).child('revoked').child(auth.uid).exists()",
+            ".validate": "newData.hasChildren(['points','destination','distance','duration','revision'])",
+            "points": {
+              ".validate": "newData.hasChildren(['0','1'])",
+              "$index": {
+                "0": {
+                  ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+                },
+                "1": {
+                  ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+                },
+                "$other": {
+                  ".validate": false
+                },
+                ".validate": "$index.matches(/^(0|[1-9][0-9]{0,3}|1[01][0-9]{3})$/) && newData.hasChildren(['0','1'])"
+              }
+            },
+            "destination": {
+              ".validate": "newData.hasChildren(['latitude','longitude'])",
+              "latitude": {
+                ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+              },
+              "longitude": {
+                ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "distance": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "duration": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            },
+            "revision": {
+              ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         }
       }

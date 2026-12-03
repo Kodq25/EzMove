@@ -11,6 +11,7 @@ from urllib.parse import urlencode, urlsplit, unquote
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from .follow_errors import FollowError
+from .shared_journey import parse as parse_journey
 
 STAMP = {'.sv': 'timestamp'}
 
@@ -35,8 +36,8 @@ class RealtimeFollowClient:
         try:
             with urlopen(Request(url, data=payload, headers={'Content-Type': 'application/json'},
                                  method=method), timeout=8) as response:
-                raw = response.read(262145)
-                if len(raw) > 262144:
+                raw = response.read(1048577)
+                if len(raw) > 1048576:
                     raise FollowError('Sharing response is too large')
                 return json.loads(raw)
         except HTTPError as error:
@@ -65,9 +66,15 @@ class RealtimeFollowClient:
             data = self.create(uid, value)
             return {'session_id':data['id'], 'key':data['key'],
                     'link':'https://ezmovegh.vercel.app/join#'+data['key'],
-                    'expires_at':data['expires_at'], 'destination':value.get('destination')}
+                    'expires_at':data['expires_at'], 'destination':value.get('destination'), 'journey':value.get('journey')}
         if method == 'DELETE' and path.startswith('/session/') and len(path.split('/')) == 3:
             return self.call('DELETE','/sessions/'+self.segment(path.rsplit('/',1)[-1]))
+        if method == 'PUT' and path.startswith('/session/') and path.endswith('/journey'):
+            sid = self.segment(path.split('/')[2])
+            destination, _ = parse_journey(body)
+            self.request('PATCH','sessions/'+sid, {'journey':body, 'destination':{
+                'latitude':destination.latitude,'longitude':destination.longitude}})
+            return {'status':'active'}
         if method == 'PUT' and path.startswith('/session/') and path.endswith('/destination'):
             sid = self.segment(path.split('/')[2])
             self.request('PUT','sessions/'+sid+'/destination',body)
@@ -145,6 +152,10 @@ class RealtimeFollowClient:
             from .models import Point
             point=Point(**body['destination'])
             value['destination']={'latitude':point.latitude,'longitude':point.longitude}
+        if body.get('journey') is not None:
+            point, _ = parse_journey(body['journey'])
+            value['journey'] = body['journey']
+            value['destination'] = {'latitude':point.latitude,'longitude':point.longitude}
         self.request('PUT', root, value)
         try:
             self.request('PUT', 'invites/'+key, {'host': uid, 'expires': expires})
@@ -191,10 +202,12 @@ class RealtimeFollowClient:
                 self.request('GET', root+'/meta')
                 location = None
             followers = []
+        journey = data.get('journey') if sid == uid else self.request('GET',root+'/journey')
+        destination = (journey.get('destination') if journey else (data.get('destination') if sid == uid else self.request('GET',root+'/destination')))
         if location:
             location = dict(location, updated=location['updated']/1000)
             if not 0 <= self.clock()-location['updated'] <= 20:
                 location = None
         return {'id': sid, 'expires_at': meta['expires']/1000, 'status': 'active',
-                'location': location, 'followers': followers,
+                'location': location, 'followers': followers, 'journey':journey, 'destination':destination,
                 **({'key': data['secret']} if sid == uid else {})}

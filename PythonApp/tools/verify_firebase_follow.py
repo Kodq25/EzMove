@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from navapp.cloud import FirebaseSync
 from navapp.realtime_follow import RealtimeFollowClient
 from navapp.follow_errors import FollowError
+from navapp.models import Point, Route
+from navapp.shared_journey import snapshot
 from navapp.services import request_json
 
 class MemoryStore:
@@ -26,12 +28,18 @@ def main():
             auth=FirebaseSync(MemoryStore(),config['api_key'],config['project_id'])
             auth.authenticate();users.append(auth)
         host,guest,stranger=[RealtimeFollowClient(config['database_url'],auth) for auth in users]
-        session=host.call('POST','/link',{'minutes':5,'destination':{'latitude':4.92,'longitude':-1.76}})
+        journey=snapshot(Route((Point(4.91,-1.76),Point(4.92,-1.76)),1000,120),Point(4.92,-1.76))
+        session=host.call('POST','/link',{'minutes':5,'destination':journey['destination'],'journey':journey})
         session['id']=session['session_id']
         assert session['link'].endswith('#'+session['key'])
         sid=session['id'];path='/sessions/'+sid
         guest.call('POST','/join',{'key':session['key']})
         assert guest.request('GET','sessions/'+sid+'/destination')['latitude']==4.92
+        assert guest.call('GET',path)['journey']==journey
+        changed=snapshot(Route((Point(4.91,-1.76),Point(4.915,-1.77),Point(4.93,-1.76)),2000,240),Point(4.93,-1.76))
+        host.call('PUT','/session/'+sid+'/journey',changed)
+        shared=guest.call('GET',path)
+        assert shared['journey']==changed and shared['destination']==changed['destination']
         def denied(action):
             try:action()
             except FollowError as error:
@@ -52,7 +60,7 @@ def main():
         denied(lambda:guest.call('POST','/join',{'key':result['key']}))
         host.call('DELETE',path);session=None
         denied(lambda:guest.call('GET',path))
-        print('PASS live Firebase: create/join, movement, pause, revoke, stop, unauthorized access')
+        print('PASS live Firebase: create/join, shared route and destination updates, movement, pause, revoke, stop, unauthorized access')
     except Exception as error:
         failed=True
         print('Live check failed:',type(error).__name__,str(error))

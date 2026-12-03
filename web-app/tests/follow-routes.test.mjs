@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { validJourney, validRoute } from '../follow-routes.mjs';
+const journey={revision:'a'.repeat(64),points:[[5,-1],[5.01,-1.01]],destination:{latitude:5.01,longitude:-1.01},distance:1000,duration:120};
+const route={distance:500,duration:60,geometry:{type:'LineString',coordinates:[[-1,5],[-1.01,5.01]]}};
+function harness(fetch) {
+ const elements=new Map(), lines=[], urls=[];
+ const element=id=>{if(!elements.has(id))elements.set(id,{textContent:'',value:'',hidden:false,addEventListener(){}});return elements.get(id);};
+ const bounds={extend(){return this;}};
+ const layer=(type,data,opts)=>({type,data,opts,addTo(){lines.push(this);return this;},getBounds(){return bounds;}});
+ const map={removeLayer(){},fitBounds(){},remove(){},distance(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])*100000;}};
+ let now=100000;
+ const context=vm.createContext({window:{EZMOVE_FIREBASE_CONFIG:{}},location:{hash:'',pathname:'/join',origin:'https://ezmovegh.vercel.app'},history:{replaceState(){}},document:{querySelector:element},URL,AbortController,setTimeout,clearTimeout,clearInterval,navigator:{geolocation:{clearWatch(){}}},Date:{now:()=>now},validJourney,validRoute,
+ L:{polyline:(p,o)=>layer('host',p,o),geoJSON:(p,o)=>layer('viewer',p,o),divIcon:o=>o},
+ fetch:async(url,options)=>{urls.push(url);return fetch(url,options);},testMap:map});
+ let source=fs.readFileSync(new URL('../join.js',import.meta.url),'utf8').replace(/^\uFEFF?import [^\r\n]*\r?\n/,'');
+ vm.runInContext(source+`\nmap=testMap;joined=true;destination={latitude:5.01,longitude:-1.01};
+ globalThis.check={applyHostJourney,updateLocations,requestRoute,endViewing};`,context);
+ return {api:context.check,lines,urls,elements,advance:()=>now+=11000};
+}
+test('host route renders without viewer GPS; reroute replaces geometry',()=>{
+ const h=harness(()=>{throw Error('routing should not run');});
+ h.api.applyHostJourney(journey);h.api.applyHostJourney(journey);
+ assert.equal(h.lines.length,1);assert.equal(h.lines[0].opts.color,'#9333ea');
+ h.api.applyHostJourney({...journey,revision:'b'.repeat(64),points:[[5,-1],[5.005,-1.02],[5.01,-1.01]]});
+ assert.equal(h.lines.length,2);assert.equal(h.lines[1].data.length,3);assert.equal(h.urls.length,0);
+});
+test('viewer routes to shared destination and draws distinct blue line',async()=>{
+ const h=harness(async()=>({ok:true,json:async()=>({code:'Ok',routes:[route]})}));
+ await h.api.requestRoute(4.9,-1.1);
+ assert.match(h.urls[0],/-1.1,4.9;-1.01,5.01/);
+ assert.equal(h.lines[0].type,'viewer');assert.equal(h.lines[0].opts.style.color,'#2563eb');
+});
+test('failed route retries from the same stationary position',async()=>{
+ let calls=0;const h=harness(async()=>{if(++calls===1)throw Error('offline');return {ok:true,json:async()=>({code:'Ok',routes:[route]})};});
+ await h.api.requestRoute(5,-1);assert.match(h.elements.get('#summary').textContent,/Retrying/);
+ h.advance();await h.api.requestRoute(5,-1);assert.equal(calls,2);assert.equal(h.lines.length,1);
+});
+test('old route response cannot redraw after destination changes',async()=>{
+ let finish;const h=harness(()=>new Promise(r=>finish=r));
+ const pending=h.api.requestRoute(5,-1);
+ h.api.updateLocations({destination:{latitude:6,longitude:-2},journey:null,participants:{}});
+ finish({ok:true,json:async()=>({code:'Ok',routes:[route]})});await pending;
+ assert.equal(h.lines.length,0);
+});
+test('stop prevents late route results from drawing',async()=>{
+ let finish;const h=harness(()=>new Promise(r=>finish=r));const pending=h.api.requestRoute(5,-1);
+ h.api.endViewing();finish({ok:true,json:async()=>({code:'Ok',routes:[route]})});await pending;
+ assert.equal(h.lines.length,0);
+});
+test('invalid shared geometry is rejected',()=>{
+ assert.equal(validJourney(journey),true);
+ assert.equal(validJourney({...journey,points:[[999,0],[5,0]]}),false);
+ assert.equal(validRoute({...route,duration:NaN}),false);
+});

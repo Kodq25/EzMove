@@ -64,6 +64,13 @@ class SmokeApp(NavApp):
             self.show("map")
             assert self.vm.session_id is not None and not self.vm.preview
             assert len(self.route_layer.points) >= 2
+            self.follow_session.host_route=(Point(4.9015,-1.7558),Point(4.899,-1.756),Point(4.895,-1.752))
+            self.refresh_follow()
+            self.route_layer.reposition()
+            assert len(self.route_layer.host_points)==3
+            self.follow_session.host_route=()
+            self.refresh_follow()
+            assert not self.route_layer.host_points
             assert self.destination_marker is not None
             self.map_box.do_layout()
             self.oriented_map.layout_map()

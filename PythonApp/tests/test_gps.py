@@ -48,7 +48,7 @@ class GPSCase(unittest.TestCase):
         self.permissions.check_permission.return_value = True
         self.adapter.start()
         self.adapter.start()
-        self.gps.start.assert_called_once()
+        self.gps.start.assert_called_once_with(minTime=2000, minDistance=0)
         self.adapter._location(lat=5, lon=-1, accuracy=10)
         self.location.assert_not_called()
         self.callbacks.pop()()

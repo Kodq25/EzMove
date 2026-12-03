@@ -39,7 +39,8 @@ class AndroidGPS:
             gps = self.backend
             gps.configure(on_location=self._location,
                           on_status=lambda kind, message: self.dispatch(lambda: self.status(str(message))))
-            gps.start(minTime=2000, minDistance=2)
+            # Stationary hosts still need fresh fixes for live sharing.
+            gps.start(minTime=2000, minDistance=0)
             self.running = True
             self.status("Waiting for GPS fix. Check that device location is enabled.")
         except Exception as error:

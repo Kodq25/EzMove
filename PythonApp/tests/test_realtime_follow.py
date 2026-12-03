@@ -21,7 +21,7 @@ class RealtimeTransportTests(unittest.TestCase):
     def test_stale_denial_keeps_membership(self):
         client=self.client(); client.auth.uid='guest'
         meta={'expires':1100000}
-        client.request=Mock(side_effect=[meta,None,FollowError('stale',403),meta])
+        client.request=Mock(side_effect=[meta,None,FollowError('stale',403),meta,None,None])
         result=client.call('GET','/sessions/host')
         self.assertIsNone(result['location'])
     def test_revoke_between_reads_is_terminal(self):

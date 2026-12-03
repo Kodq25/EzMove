@@ -54,6 +54,25 @@ class RulesTests(unittest.TestCase):
         self.host.call('DELETE','/session/host')
         self.denied(lambda:self.guest.request('GET','sessions/host/destination'))
 
+    def test_shared_journey_permissions_and_updates(self):
+        from navapp.models import Point, Route
+        from navapp.shared_journey import snapshot
+        journey=snapshot(Route((Point(5,-1),Point(5.01,-1)),1000,120),Point(5.01,-1))
+        data=self.host.call('POST','/link',{'minutes':5,'destination':journey['destination'],'journey':journey})
+        self.guest.call('POST','/join',{'key':data['key']})
+        self.assertEqual(self.guest.request('GET','sessions/host/journey'),journey)
+        self.denied(lambda:self.stranger.request('GET','sessions/host/journey'))
+        self.denied(lambda:self.guest.call('PUT','/session/host/journey',journey))
+        changed=snapshot(Route((Point(5,-1),Point(5.005,-1.01),Point(5.02,-1)),2000,240),Point(5.02,-1))
+        self.host.call('PUT','/session/host/journey',changed)
+        result=self.guest.call('GET','/sessions/host')
+        self.assertEqual(result['journey'],changed)
+        self.assertEqual(result['destination'],changed['destination'])
+        invalid=dict(changed,points=[[95,0],[5,0]])
+        self.denied(lambda:self.host.request('PUT','sessions/host/journey',invalid))
+        self.host.call('DELETE','/session/host')
+        self.denied(lambda:self.guest.request('GET','sessions/host/journey'))
+
     def test_flow_and_permissions(self):
         s=self.create();self.join(s)
         self.denied(lambda:self.stranger.call('GET','/sessions/host'))

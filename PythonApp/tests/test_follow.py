@@ -6,6 +6,7 @@ from navapp.follow import FollowController
 from navapp.follow_errors import FollowError
 from navapp.models import Point,Fix,Route
 from navapp.viewmodel import MapViewModel
+from navapp.shared_journey import snapshot
 
 class FollowControllerTests(unittest.TestCase):
     def setUp(self):
@@ -25,19 +26,19 @@ class FollowControllerTests(unittest.TestCase):
         self.c.role='follower';self.c.session='session';self.c.expires=2000
         self.c.on_fix(Fix(Point(5,-1),accuracy=5));self.vm.dynamic=True
     def response(self,lat=5.001):
-        self.client.call.return_value={'location':{'latitude':lat,'longitude':-1,'accuracy':5,'updated':self.now},'followers':[]}
+        self.client.call.return_value={'location':{'latitude':lat,'longitude':-1,'accuracy':5,'updated':self.now},'followers':[], 'destination':{'latitude':5.01,'longitude':-1}}
     def test_moves_throttled(self):
         self.following();self.response();self.c.tick();self.drain()
-        self.vm.request_route.assert_called_once_with(Point(5,-1),Point(5.001,-1))
+        self.vm.request_route.assert_called_once_with(Point(5,-1),Point(5.01,-1))
         self.vm.route=object();self.now+=5;self.response(5.002)
         self.c.tick();self.drain();self.assertEqual(self.vm.request_route.call_count,1)
         self.now+=20;self.c.on_fix(Fix(Point(5.0002,-1),accuracy=5));self.response(5.002)
         self.c.tick();self.drain()
-        self.vm.request_route.assert_called_with(Point(5.0002,-1),Point(5.002,-1))
+        self.assertEqual(self.vm.request_route.call_count,1) # host movement does not change the meeting point
     def test_disconnect_clears_stale_target(self):
         self.following();self.response();self.c.tick();self.drain()
         self.vm.route=object();self.now+=21;self.client.call.side_effect=FollowError('Offline')
-        self.c.tick();self.drain();self.assertIsNone(self.c.target);self.vm.end_navigation.assert_called()
+        self.c.tick();self.drain();self.assertIsNone(self.c.target);self.vm.end_navigation.assert_not_called() # keep viewer route when host GPS is stale
     def test_stop(self):
         self.following();self.c.target=Point(5,-1);self.client.call.return_value={}
         self.c.stop();self.drain();self.assertIsNone(self.c.role);self.assertIsNone(self.c.target)
@@ -82,7 +83,8 @@ class FollowControllerTests(unittest.TestCase):
 
     def test_link_upload_clears_waiting_status(self):
         self.c.link_client=Mock();self.c.link_client.call.return_value={}
-        self.vm.route=object();self.vm.session_id='route';self.vm.destination=Point(5,-1)
+        self.vm.route=Route((Point(5,-1),Point(5.01,-1)),1000,120);self.vm.session_id='route';self.vm.destination=Point(5,-1)
+        self.c.shared_route_object=self.vm.route
         self.c.link_session={'session_id':'abc','expires_at':2000,'destination':{'latitude':5,'longitude':-1}}
         self.c.on_fix(Fix(Point(5,-1),accuracy=100));self.c.tick()
         self.assertIn('accuracy',self.c.status)
@@ -104,6 +106,35 @@ class FollowControllerTests(unittest.TestCase):
         self.c.generate_link(30)
         self.assertIn('previous session',self.c.status)
         self.c.link_client.call.assert_not_called()
+
+
+    def test_host_route_without_viewer_gps(self):
+        self.following();self.c.fix=None
+        host_route=Route((Point(5,-1),Point(5.01,-1)),1000,120)
+        self.client.call.return_value={'location':None,'journey':snapshot(host_route,Point(5.01,-1))}
+        self.c.tick();self.drain()
+        self.assertEqual(self.c.host_route,host_route.points)
+        self.vm.request_route.assert_not_called()
+        self.assertIn('waiting for your location',self.c.status)
+
+    def test_destination_change_updates_viewer_route(self):
+        self.following();self.response();self.c.tick();self.drain()
+        self.vm.route=object();self.now+=5
+        self.client.call.return_value={'location':None,'destination':{'latitude':5.02,'longitude':-1}}
+        self.c.tick();self.drain()
+        self.vm.request_route.assert_called_with(Point(5,-1),Point(5.02,-1))
+        self.assertEqual(self.vm.dynamic_target,Point(5.02,-1))
+
+    def test_host_reroute_uploads_geometry_without_movement(self):
+        self.c.link_client=Mock();self.c.link_client.call.return_value={}
+        self.vm.route=Route((Point(5,-1),Point(5.001,-1.001),Point(5.01,-1)),1500,180)
+        self.vm.session_id='route';self.vm.destination=Point(5.01,-1)
+        self.c.link_session={'session_id':'host','expires_at':2000,'destination':{'latitude':5.01,'longitude':-1}}
+        self.c.tick();self.drain()
+        args=self.c.link_client.call.call_args.args
+        self.assertEqual(args[:2],('PUT','/session/host/journey'))
+        self.assertEqual(args[2]['points'][1],[5.001,-1.001])
+        self.c.link_client.call.reset_mock();self.c.tick();self.c.link_client.call.assert_not_called()
 
 
 class DynamicRouteTests(unittest.TestCase):

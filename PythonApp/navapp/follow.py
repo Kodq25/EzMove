@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .follow_errors import FollowError
 from .models import Point
 from .geometry import distance
+from .shared_journey import snapshot, parse as parse_journey
 
 
 class FollowController:
@@ -32,6 +33,9 @@ class FollowController:
         self.last_route=0
         self.last_destination=None
         self.link_session=None
+        self.host_route=()
+        self.host_journey_revision=None
+        self.shared_route_object=None
         self.last_link_upload=0
         self.pending_link_stop=None
 
@@ -108,16 +112,21 @@ class FollowController:
         if not self.can_generate_link:
             self.status='Choose a destination on Home and tap Start route, then generate your private link.';self.notify();return
         destination=self.vm.destination
+        route=self.vm.route
+        try: journey=snapshot(route,destination)
+        except (ValueError,TypeError) as error:
+            self.status=str(error);self.notify();return
         self.status='Creating destination link?';self.notify()
         def complete(data):
             self.link_session={'session_id':data['session_id'],'key':data['key'],
                                'link':data['link'],'expires_at':data['expires_at'],
-                               'destination':data['destination']}
+                               'destination':data['destination'], 'journey':journey}
+            self.shared_route_object=route
             self.status='Private link ready';self.notify()
             self.tick()
         self.job(lambda:self.link_client.call('POST','/link',{
             'destination':{'latitude':destination.latitude,'longitude':destination.longitude},
-            'minutes':minutes}),complete)
+            'minutes':minutes,'journey':journey}),complete)
 
     def stop_link(self,defer=False):
         if not self.link_session: return
@@ -141,12 +150,12 @@ class FollowController:
 
     def clear_target(self):
         self.target=None
-        if self.role=='follower' and (self.vm.route or self.vm.loading):
-            self.vm.end_navigation()
-            self.vm.dynamic=True
-        self.last_destination=None
 
     def clear_local(self):
+        if self.role == 'follower': self.vm.end_navigation()
+        self.host_route=()
+        self.host_journey_revision=None
+        self.last_destination=None
         self.clear_target()
         self.vm.dynamic=False
         self.vm.dynamic_target=None
@@ -230,21 +239,22 @@ class FollowController:
             self.revoke(uid);return
         if self.link_session and not self.paused and not self.session:
             link=self.link_session;fix=self.fix;captured=self.fix_time;destination=self.vm.destination
-            needs_destination=bool(destination and (
-                destination.latitude!=link['destination']['latitude'] or
-                destination.longitude!=link['destination']['longitude']))
+            route=self.vm.route
+            needs_journey=route is not self.shared_route_object or destination != Point(**link['destination'])
+            try: journey=snapshot(route,destination) if needs_journey else None
+            except (ValueError,TypeError) as error:
+                self.status=str(error);self.notify();return
             wait_reason=self.location_wait_reason()
             if wait_reason:
                 self.status=wait_reason;self.notify()
             has_fix=bool(not wait_reason and now-self.last_link_upload>=5)
-            if needs_destination or has_fix:
+            if needs_journey or has_fix:
                 def upload():
                     if self.link_session is not link or self.paused: return {}
                     updated={}
-                    if needs_destination:
-                        self.link_client.call('PUT',f"/session/{link['session_id']}/destination",{
-                            'latitude':destination.latitude,'longitude':destination.longitude})
-                        updated['_link_destination']={'latitude':destination.latitude,'longitude':destination.longitude}
+                    if needs_journey:
+                        self.link_client.call('PUT',f"/session/{link['session_id']}/journey",journey)
+                        updated['_journey']=journey
                     if has_fix:
                         self.link_client.call('POST','/internal/host-location',{
                             'session_id':link['session_id'],'latitude':fix.point.latitude,
@@ -254,8 +264,10 @@ class FollowController:
                     if has_fix and self.link_session is link and not self.paused:
                         self.last_link_upload=now
                         self.status='Sharing live location';self.notify()
-                    if data.get('_link_destination') and self.link_session is link:
-                        link['destination']=data['_link_destination']
+                    if data.get('_journey') and self.link_session is link:
+                        link['journey']=data['_journey']
+                        link['destination']=journey['destination']
+                        self.shared_route_object=route
                 self.job(upload,uploaded)
                 return
         if self.paused or not self.session: return
@@ -305,20 +317,37 @@ class FollowController:
             if role=='host':
                 if data.get('key'): self.key=data['key']
                 self.status='Sharing · '+str(sum(f['connected'] for f in self.followers))+' connected' if location else self.location_wait_reason() or 'Waiting for location upload'
-            elif location and 0<=self.clock()-location['updated']<=20 and location['accuracy']<=50:
-                self.target=Point(location['latitude'],location['longitude'])
-                self.target_seen=location['updated']
-                self.vm.dynamic_target=self.target
-                self.status='Following · connected'
-                if self.fix and self.fix.accuracy<=50 and self.clock()-self.fix_time<=20:
-                    moved=self.last_destination is None or distance(self.last_destination,self.target)>=max(30,location['accuracy'])
-                    if not self.vm.loading and (not self.vm.route or moved) and self.clock()-self.last_route>=20:
-                        self.last_route=self.clock();self.last_destination=self.target
-                        self.vm.request_route(self.fix.point,self.target)
-                else:
-                    self.status='Connected · waiting for your GPS'
             else:
-                self.clear_target();self.status='Waiting for host location'
+                if location and 0<=self.clock()-location['updated']<=20 and location['accuracy']<=50:
+                    self.target=Point(location['latitude'],location['longitude'])
+                    self.target_seen=location['updated']
+                else:
+                    self.clear_target()
+                journey=data.get('journey')
+                if journey:
+                    if journey.get('revision') != self.host_journey_revision:
+                        destination, host_route=parse_journey(journey)
+                        self.host_route=host_route.points
+                        self.host_journey_revision=journey.get('revision')
+                    else:
+                        destination=Point(**journey['destination'])
+                elif data.get('destination'):
+                    destination=Point(**data['destination'])
+                    self.host_route=()
+                else:
+                    self.status='Waiting for the shared destination';self.notify();return
+                self.vm.dynamic_target=destination
+                if not self.vm.route and not self.vm.loading: self.vm.destination=destination
+                changed=self.last_destination != destination
+                if changed and (self.vm.route or self.vm.loading):
+                    self.vm.end_navigation();self.vm.dynamic=True;self.vm.dynamic_target=destination
+                self.status='Host route: purple. Your route: blue. Same destination.' if self.host_route else 'Shared destination connected; host route unavailable'
+                if self.fix and self.fix.accuracy<=50 and 0<=self.clock()-self.fix_time<=20:
+                    if not self.vm.loading and (changed or not self.vm.route) and (changed or self.clock()-self.last_route>=20):
+                        self.last_route=self.clock();self.last_destination=destination
+                        self.vm.request_route(self.fix.point,destination)
+                else:
+                    self.status='Host route available; waiting for your location to plan your route' if self.host_route else 'Waiting for your location'
             self.notify()
         self.job(work,complete)
 
