@@ -65,7 +65,7 @@ class RealtimeFollowClient:
             value = dict(body or {}, consent=True)
             data = self.create(uid, value)
             return {'session_id':data['id'], 'key':data['key'],
-                    'link':'https://ezmovegh.vercel.app/join#'+data['key'],
+                    'link':'https://ezmove-web.vercel.app/join#'+data['key'],
                     'expires_at':data['expires_at'], 'destination':value.get('destination'), 'journey':value.get('journey')}
         if method == 'DELETE' and path.startswith('/session/') and len(path.split('/')) == 3:
             return self.call('DELETE','/sessions/'+self.segment(path.rsplit('/',1)[-1]))

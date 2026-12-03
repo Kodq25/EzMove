@@ -88,7 +88,7 @@ class FollowController:
         key=key.strip()
         if key.startswith('https://'):
             parsed=urlsplit(key)
-            key=parsed.fragment if parsed.hostname == 'ezmovegh.vercel.app' and parsed.path == '/join' else ''
+            key=parsed.fragment if parsed.netloc in ('ezmove-web.vercel.app','ezmovegh.vercel.app') and parsed.path == '/join' and not parsed.query else ''
         if not re.fullmatch(r'[A-Za-z0-9_-]{22}',key):
             self.status='Paste the complete private sharing link.';self.notify();return
         self.status='Connecting…'

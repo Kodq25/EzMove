@@ -56,9 +56,9 @@ class Check(App):
             assert not self.buttons()['Generate Private Link'].disabled
             assert 'Generate Key' not in self.buttons()
             entry=next(w for w in self.popup.walk() if isinstance(w,DialogField))
-            entry.text='https://ezmovegh.vercel.app/join#'+'a'*22
+            entry.text='https://ezmove-web.vercel.app/join#'+'a'*22
             self.buttons()['Follow Private Link'].dispatch('on_release')
-            self.follow_session.join.assert_called_once_with('https://ezmovegh.vercel.app/join#'+'a'*22)
+            self.follow_session.join.assert_called_once_with('https://ezmove-web.vercel.app/join#'+'a'*22)
             Window.size=(320,568)
             Clock.schedule_once(self.small,.5)
         except BaseException as e:self.finish(e)

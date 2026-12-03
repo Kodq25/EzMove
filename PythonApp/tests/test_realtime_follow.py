@@ -37,7 +37,7 @@ class RealtimeTransportTests(unittest.TestCase):
         client=self.client();client.request=Mock(return_value=None)
         result=client.call('POST','/link',{'minutes':30,'destination':{'latitude':5,'longitude':-1}})
         self.assertRegex(result['key'],r'^[A-Za-z0-9_-]{22}$')
-        self.assertEqual(result['link'],'https://ezmovegh.vercel.app/join#'+result['key'])
+        self.assertEqual(result['link'],'https://ezmove-web.vercel.app/join#'+result['key'])
         saved=client.request.call_args_list[1].args[2]
         self.assertEqual(saved['destination'],{'latitude':5,'longitude':-1})
 

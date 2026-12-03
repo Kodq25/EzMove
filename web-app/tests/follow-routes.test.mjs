@@ -13,12 +13,12 @@ function harness(fetch) {
  const layer=(type,data,opts)=>({type,data,opts,addTo(){lines.push(this);return this;},getBounds(){return bounds;}});
  const map={removeLayer(){},fitBounds(){},remove(){},distance(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])*100000;}};
  let now=100000;
- const context=vm.createContext({crypto:webcrypto,TextEncoder,window:{EZMOVE_FIREBASE_CONFIG:{}},location:{hash:'',pathname:'/join',origin:'https://ezmovegh.vercel.app'},history:{replaceState(){}},document:{querySelector:element},URL,AbortController,setTimeout,clearTimeout,clearInterval,navigator:{geolocation:{clearWatch(){}}},Date:{now:()=>now},validJourney,validRoute,
+ const context=vm.createContext({crypto:webcrypto,TextEncoder,window:{EZMOVE_FIREBASE_CONFIG:{}},location:{hash:'',pathname:'/join',origin:'https://ezmove-web.vercel.app'},history:{replaceState(){}},document:{querySelector:element},URL,AbortController,setTimeout,clearTimeout,clearInterval,navigator:{geolocation:{clearWatch(){}}},Date:{now:()=>now},validJourney,validRoute,
  L:{polyline:(p,o)=>layer('host',p,o),geoJSON:(p,o)=>layer('viewer',p,o),divIcon:o=>o},
  fetch:async(url,options)=>{urls.push(url);return fetch(url,options);},testMap:map});
  let source=fs.readFileSync(new URL('../join.js',import.meta.url),'utf8').replace(/^\uFEFF?import [^\r\n]*\r?\n/,'');
  vm.runInContext(source+`\nmap=testMap;joined=true;destination={latitude:5.01,longitude:-1.01};
- globalThis.check={applyHostJourney,updateLocations,requestRoute,endViewing,refreshState,pending:()=>pendingViewerJourney,setDatabase:fn=>databaseRequest=fn};`,context);
+ globalThis.check={applyHostJourney,updateLocations,requestRoute,endViewing,refreshState,pending:()=>pendingViewerJourney,extractPrivateKey,setDatabase:fn=>databaseRequest=fn};`,context);
  return {api:context.check,lines,urls,elements,advance:()=>now+=11000};
 }
 test('host route renders without viewer GPS; reroute replaces geometry',()=>{
@@ -71,4 +71,10 @@ test('viewer route upload retries and preserves latitude longitude order',async(
  });
  await h.api.refreshState();assert.ok(h.api.pending());
  await h.api.refreshState();assert.equal(h.api.pending(),null);assert.equal(attempts,2);
+});
+
+test('new and legacy sharing domains accepted; unrelated domains rejected',()=>{
+ const h=harness(()=>{}), key='a'.repeat(22);
+ for(const domain of ['ezmove-web.vercel.app','ezmovegh.vercel.app']) assert.equal(h.api.extractPrivateKey(`https://${domain}/join#${key}`),key);
+ assert.equal(h.api.extractPrivateKey(`https://example.com/join#${key}`),'');
 });

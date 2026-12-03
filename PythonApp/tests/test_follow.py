@@ -72,9 +72,14 @@ class FollowControllerTests(unittest.TestCase):
 
     def test_private_link_join_extracts_secret(self):
         self.client.call.return_value={'id':'host','expires_at':2000}
-        self.c.join('https://ezmovegh.vercel.app/join#'+'a'*22);self.drain()
+        self.c.join('https://ezmove-web.vercel.app/join#'+'a'*22);self.drain()
         self.client.call.assert_called_once_with('POST','/join',{'key':'a'*22})
         self.assertEqual(self.c.role,'follower')
+
+    def test_legacy_link_still_accepted(self):
+        self.client.call.return_value={'id':'host','expires_at':2000}
+        self.c.join('https://ezmovegh.vercel.app/join#'+'a'*22);self.drain()
+        self.client.call.assert_called_once_with('POST','/join',{'key':'a'*22})
 
     def test_reject_pin(self):
         self.c.join('0123')

@@ -1,6 +1,6 @@
 import { validJourney, validRoute } from './follow-routes.mjs';
 const config = window.EZMOVE_FIREBASE_CONFIG;
-const FOLLOW_ORIGIN = 'https://ezmovegh.vercel.app';
+const FOLLOW_ORIGINS = new Set(['https://ezmove-web.vercel.app','https://ezmovegh.vercel.app']);
 const initialKey = location.hash.slice(1);
 if (initialKey) history.replaceState(null, '', location.pathname);
 let sessionId = '';
@@ -84,7 +84,7 @@ function extractPrivateKey(value) {
   const candidate = candidates[0].replace(/[),.!?]+$/, '');
   try {
     const url = new URL(candidate);
-    if (url.origin !== FOLLOW_ORIGIN || url.pathname !== '/join' || url.search) return '';
+    if (!FOLLOW_ORIGINS.has(url.origin) || url.pathname !== '/join' || url.search) return '';
     const key = url.hash.slice(1);
     return /^[A-Za-z0-9_-]{22}$/.test(key) ? key : '';
   } catch (_) { return ''; }

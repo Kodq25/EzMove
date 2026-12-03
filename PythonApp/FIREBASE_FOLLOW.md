@@ -7,13 +7,13 @@ Follow Me does not require Cloud Functions, Render, or a billing-plan upgrade.
 
 1. Enable Anonymous Authentication and configure the existing mobile and web Firebase client settings.
 2. Deploy `PythonApp/database.rules.json` with `npx firebase-tools deploy --only database --project ezmove-b6da2`.
-3. Deploy `web-app` to the existing Vercel site at `https://ezmovegh.vercel.app`.
+3. Deploy `web-app` to the existing Vercel site at `https://ezmove-web.vercel.app`.
 4. Install the rebuilt Android APK. Start a route, open Follow Me, choose a duration, and generate a private link.
 
 ## Sharing and access
 
 The host generates a cryptographically random 128-bit secret locally, encoded as 22 URL-safe characters.
-The link is `https://ezmovegh.vercel.app/join#<secret>`. Its fragment is not sent in HTTP requests.
+The link is `https://ezmove-web.vercel.app/join#<secret>`. Its fragment is not sent in HTTP requests.
 Keep the whole link private: anyone who receives it can join until it expires or sharing stops.
 The Android app accepts the pasted link in Follow Me. The web viewer pre-fills it and asks the visitor to join.
 Opening the link in Android's browser works too; automatic Android app-link interception is not configured.
