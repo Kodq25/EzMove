@@ -28,14 +28,20 @@ class Compass:
         class Listener(PythonJavaClass):
             __javainterfaces__ = ['android/hardware/SensorEventListener']
             gravity = magnetic = None
+            last_samples = None
 
             @java_method('(Landroid/hardware/SensorEvent;)V')
             def onSensorChanged(self, event):
                 if not owner.running:
                     return
+                stamp=time.monotonic()
                 kind = event.sensor.getType()
+                if self.last_samples is None: self.last_samples={}
+                if stamp-self.last_samples.get(kind,0) < 0.1:
+                    return
+                self.last_samples[kind]=stamp
                 values = list(event.values)
-                rotation = activity.getWindowManager().getDefaultDisplay().getRotation()
+                rotation = 0 # This application locks Android to portrait.
                 heading = None
                 if kind == sensor.TYPE_ROTATION_VECTOR:
                     heading = vector_heading(values, rotation)

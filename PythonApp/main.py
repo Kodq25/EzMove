@@ -14,7 +14,7 @@ os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
-from kivy.graphics import Color, Ellipse, Line
+from kivy.graphics import Canvas, Color, Ellipse, Line
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.screenmanager import Screen, ScreenManager, NoTransition
@@ -52,30 +52,43 @@ class RouteLayer(MapLayer):
     target = None
     sponsored_pin = None
 
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.route_canvas=Canvas()
+        self.marker_canvas=Canvas()
+        self.canvas.add(self.route_canvas)
+        self.canvas.add(self.marker_canvas)
+        self._route_signature=None
+        self._route_refs=()
+        self.route_rebuilds=0
+
     def reposition(self):
-        self.canvas.clear()
         if not self.parent:
             return
-        coordinates = []
-        for point in self.points:
-            coordinates.extend(self.parent.get_window_xy_from(point.latitude, point.longitude, self.parent.zoom))
-        host_coordinates=[]
-        for point in self.host_points:
-            host_coordinates.extend(self.parent.get_window_xy_from(point.latitude,point.longitude,self.parent.zoom))
-        with self.canvas:
-            if len(host_coordinates)>=4:
-                Color(.58,.20,.83,.85)
-                Line(points=host_coordinates,width=dp(5))
-            for route in self.viewer_routes.values():
-                viewer_coordinates=[]
-                for point in route:
-                    viewer_coordinates.extend(self.parent.get_window_xy_from(point.latitude,point.longitude,self.parent.zoom))
-                if len(viewer_coordinates)>=4:
-                    Color(1,.48,.08,.9)
-                    Line(points=viewer_coordinates,width=dp(4))
-            if len(coordinates) >= 4:
-                Color(0.08, 0.48, 0.96, 0.95)
-                Line(points=coordinates, width=dp(3))
+        view=self.parent
+        routes=(self.host_points, *self.viewer_routes.values(), self.points)
+        signature=(tuple(id(route) for route in routes),view.zoom,view.scale,
+                   tuple(view.viewport_pos),tuple(view.pos),id(view.map_source))
+        if signature != self._route_signature:
+            self._route_signature=signature
+            self._route_refs=routes # Keep identities alive until the next rebuild.
+            self.route_canvas.clear()
+            self.route_rebuilds+=1
+            vx,vy=view.viewport_pos
+            px,py=view.pos
+            scale,zoom,source=view.scale,view.zoom,view.map_source
+            with self.route_canvas:
+                for index,route in enumerate(routes):
+                    if len(route)<2: continue
+                    coordinates=[]
+                    for point in route:
+                        coordinates.extend(((source.get_x(zoom,point.longitude)-vx)*scale+px,
+                                            (source.get_y(zoom,point.latitude)-vy)*scale+py))
+                    color=(.58,.20,.83,1) if index==0 else (0.08,.48,.96,1) if index==len(routes)-1 else (1,.48,.08,1)
+                    Color(*color)
+                    Line(points=coordinates,width=dp(3 if index==len(routes)-1 else 4),joint='none',cap='none')
+        self.marker_canvas.clear()
+        with self.marker_canvas:
             if self.fix:
                 point = self.fix.point
                 x, y = self.parent.get_window_xy_from(point.latitude, point.longitude, self.parent.zoom)
@@ -91,7 +104,7 @@ class RouteLayer(MapLayer):
 
         if self.target:
             x,y=self.parent.get_window_xy_from(self.target.latitude,self.target.longitude,self.parent.zoom)
-            with self.canvas:
+            with self.marker_canvas:
                 Color(1,1,1,1)
                 Ellipse(pos=(x-dp(11),y-dp(11)),size=(dp(22),dp(22)))
                 Color(.05,.65,.35,1)
@@ -100,7 +113,7 @@ class RouteLayer(MapLayer):
                 Line(circle=(x,y,dp(3)),width=dp(1.2))
         if self.sponsored_pin:
             x,y=self.parent.get_window_xy_from(self.sponsored_pin.latitude,self.sponsored_pin.longitude,self.parent.zoom)
-            with self.canvas:
+            with self.marker_canvas:
                 Color(1,.55,.05,1)
                 Ellipse(pos=(x-dp(10),y-dp(10)),size=(dp(20),dp(20)))
                 Color(1,1,1,1)

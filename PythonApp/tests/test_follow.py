@@ -172,6 +172,9 @@ class FollowControllerTests(unittest.TestCase):
             {'id':'stale','connected':False,'journey':journey},
             {'id':'wrong','connected':True,'journey':snapshot(route,Point(6,-1))}])
         self.assertEqual(self.c.viewer_routes,{'viewer':route.points})
+        cached=self.c.viewer_routes['viewer']
+        self.c.receive_viewer_routes([{'id':'viewer','connected':True,'journey':journey}])
+        self.assertIs(self.c.viewer_routes['viewer'],cached)
         self.c.receive_viewer_routes([]);self.assertEqual(self.c.viewer_routes,{})
 
 

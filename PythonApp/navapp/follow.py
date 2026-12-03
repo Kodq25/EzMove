@@ -34,6 +34,7 @@ class FollowController:
         self.last_destination=None
         self.link_session=None
         self.viewer_routes={}
+        self._viewer_route_cache={}
         self.published_viewer_route=None
         self.last_viewer_poll=0
         self.host_route=()
@@ -161,13 +162,22 @@ class FollowController:
         for follower in followers:
             if not follower.get("connected") or not follower.get("journey"): continue
             try:
-                destination, route=parse_journey(follower["journey"])
-                if destination == meeting: routes[follower["id"]]=route.points
+                uid=follower['id']; revision=follower['journey'].get('revision')
+                cached=self._viewer_route_cache.get(uid)
+                if cached and cached[0]==revision:
+                    destination,points=cached[1:]
+                else:
+                    destination, route=parse_journey(follower['journey'])
+                    points=route.points
+                    self._viewer_route_cache[uid]=(revision,destination,points)
+                if destination == meeting: routes[uid]=points
             except (ValueError,TypeError,KeyError): continue
+        self._viewer_route_cache={uid:self._viewer_route_cache[uid] for uid in routes}
         self.viewer_routes=routes
 
     def clear_local(self):
         self.viewer_routes={}
+        self._viewer_route_cache={}
         self.published_viewer_route=None
         if self.role == 'follower': self.vm.end_navigation()
         self.host_route=()
@@ -282,14 +292,14 @@ class FollowController:
                     if self.link_session is not link: return
                     self.last_viewer_poll=now
                     self.receive_viewer_routes(data.get("_followers",[]))
-                    self.notify()
                     if has_fix and self.link_session is link and not self.paused:
                         self.last_link_upload=now
-                        self.status=f'Sharing live location - {len(self.viewer_routes)} viewer routes in orange';self.notify()
+                        self.status=f'Sharing live location - {len(self.viewer_routes)} viewer routes in orange'
                     if data.get('_journey') and self.link_session is link:
                         link['journey']=data['_journey']
                         link['destination']=journey['destination']
                         self.shared_route_object=route
+                    self.notify()
                 self.job(upload,uploaded)
                 return
         if self.paused or not self.session: return
