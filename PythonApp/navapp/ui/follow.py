@@ -106,7 +106,7 @@ class CenterButton(LocateButton):
         self.text = 'Center'; self.font_size = '12sp'
 
 
-def show_follow(app):
+def show_follow(app, mode="meet_up"):
     global BG, SURFACE, EDGE, INK, MUTED, CYAN, RED
     BG, SURFACE, INK, MUTED = theme.surface, theme.background, theme.ink, theme.muted
     EDGE = (.23,.28,.33,1) if theme.dark else (.85,.89,.95,1)
@@ -122,7 +122,8 @@ def show_follow(app):
     rounded(root, BG, radius=24)
     popup.add_widget(root)
     app.follow_popup = popup
-    root.add_widget(text('Follow Me', 22, INK, True))
+    title=text('Follow Me' if mode=='follow_me' else 'Meet Up',22,INK,True)
+    root.add_widget(title)
     accent = Widget(size_hint_y=None, height=dp(3))
     with accent.canvas:
         Color(*CYAN)
@@ -182,32 +183,36 @@ def show_follow(app):
         if not session: return
         status.text = session.status
         link = getattr(session,'link_session',None)
-        signature = (session.role, link and (link['session_id'],link['key']),
-                     getattr(session,'can_generate_link',False))
+        active_mode=link.get('mode','meet_up') if link else getattr(session,'mode',mode) if session.role else mode
+        name='Follow Me' if active_mode=='follow_me' else 'Meet Up'
+        title.text=name
+        allowed=getattr(session,'can_generate_follow',False) if mode=='follow_me' else session.can_generate_link
+        signature = (active_mode,session.role, link and (link['session_id'],link['key']),
+                     allowed)
         if signature == state['signature']:
             update_buttons(); return
         state['signature'] = signature
         body.clear_widgets(); guarded.clear()
-        body.add_widget(text('Share your live location and destination with people you trust. Updates pause when this app is in the background.'))
+        body.add_widget(text('Share your live location so others can navigate to you. Updates pause in the background.' if active_mode=='follow_me' else 'Meet at one destination, each with your own route. Location updates pause in the background.'))
         if session.role == 'follower':
-            body.add_widget(text('Purple shows the host planned route. Blue shows your route to the same destination.'))
-            body.add_widget(DialogAction('Stop Following',session.stop,'danger'))
+            body.add_widget(text('Your route leads to the host live location and updates as they move.' if active_mode=='follow_me' else 'Purple shows the host planned route. Blue shows your route to the meeting point.'))
+            body.add_widget(DialogAction('Stop Following' if active_mode=='follow_me' else 'Leave Meet Up',session.stop,'danger'))
         elif link:
-            body.add_widget(text('Your private Follow Me link',14,INK,True))
+            body.add_widget(text('Your private '+name+' link',14,INK,True))
             body.add_widget(text('Viewer routes appear in orange on your map.',12))
             body.add_widget(DialogField(text=link['link'],readonly=True))
             body.add_widget(text('Expires at '+datetime.fromtimestamp(link['expires_at']).strftime('%H:%M'),12))
             row(action('Copy Link',lambda:copy(link['link'],'Private link copied.')),
-                action('Share Link',lambda:send('Follow my route in EzMove: '+link['link'],'Share private link'),'primary'))
-            body.add_widget(text('Anyone with this private link can see your location and destination until it expires or you stop sharing.',12))
+                action('Share Link',lambda:send(name+' with me in EzMove: '+link['link'],'Share private link'),'primary'))
+            body.add_widget(text('Anyone with this private link can see your live location'+(' and meeting destination' if active_mode=='meet_up' else '')+' until it expires or you stop sharing.',12))
             body.add_widget(DialogAction('Stop Sharing',session.stop_link,'danger'))
         else:
-            body.add_widget(text('Share one private link for the EzMove app and web viewer.'))
+            body.add_widget(text('Share a private '+name+' link for the EzMove app and web viewer.'))
             choose_duration('minutes')
-            body.add_widget(action('Generate Private Link',lambda:session.generate_link(state['minutes']),'primary',
-                lambda:state['minutes'] is not None))
-            if not session.can_generate_link:
-                status.text = 'Choose a destination on Home and tap Start route before generating a private link.'
+            body.add_widget(action('Generate Private Link',lambda:session.generate_link(state['minutes'],mode),'primary',
+                lambda:state['minutes'] is not None and allowed))
+            if not allowed:
+                status.text = 'Use current location and wait for an accurate fix to start Follow Me.' if mode=='follow_me' else 'Choose a destination on Home and tap Start route before starting Meet Up.'
             if session.role:
                 body.add_widget(DialogAction('Stop Existing Mobile Session',session.stop,'danger'))
             body.add_widget(text('Have a private link?',14,INK,True))

@@ -81,6 +81,30 @@ class FollowControllerTests(unittest.TestCase):
         self.c.join('https://ezmovegh.vercel.app/join#'+'a'*22);self.drain()
         self.client.call.assert_called_once_with('POST','/join',{'key':'a'*22})
 
+    def test_follow_me_host_needs_location_but_not_route(self):
+        self.c.link_client=Mock();self.c.link_client.call.return_value={
+            'session_id':'host','key':'k','link':'https://example.com','expires_at':2000}
+        self.vm.route=None;self.vm.destination=None;self.vm.session_id=None
+        self.c.generate_link(15,'follow_me');self.c.link_client.call.assert_not_called()
+        self.c.on_fix(Fix(Point(5,-1),5));self.c.generate_link(15,'follow_me');self.drain()
+        args=self.c.link_client.call.call_args_list[0].args
+        self.assertEqual(args[2]['mode'],'follow_me');self.assertNotIn('journey',args[2])
+        self.assertIsNotNone(self.c.link_session)
+
+    def test_follow_me_moves_target_and_throttles_routing(self):
+        self.following();self.vm.destination=None
+        def update(lat):
+            self.client.call.return_value={'mode':'follow_me','location':{'latitude':lat,'longitude':-1,'updated':self.now,'accuracy':5}}
+            self.c.tick();self.drain()
+        update(5.001);self.vm.request_route.assert_called_once_with(Point(5,-1),Point(5.001,-1))
+        self.vm.route=object();self.now+=5;update(5.002)
+        self.assertEqual(self.vm.request_route.call_count,1)
+        self.now+=6;update(5.002)
+        self.vm.request_route.assert_called_with(Point(5,-1),Point(5.002,-1))
+        self.now+=5;self.client.call.return_value={'mode':'follow_me','location':None}
+        self.c.tick();self.drain();self.vm.end_navigation.assert_called_once()
+        self.assertIsNone(self.vm.dynamic_target);self.assertEqual(self.c.session,'session')
+
     def test_reject_pin(self):
         self.c.join('0123')
         self.client.call.assert_not_called()
@@ -163,6 +187,17 @@ class FollowControllerTests(unittest.TestCase):
         self.now=2001;self.c.tick();self.drain()
         self.assertIsNone(self.c.link_session)
         self.c.link_client.call.assert_called_with('DELETE','/session/host')
+
+    def test_follow_me_stale_target_pauses_even_during_network_request(self):
+        self.following();self.c.mode='follow_me'
+        self.c.target=Point(5.01,-1);self.c.target_seen=self.now-21
+        self.vm.route=object();self.c.busy=True
+        self.c.tick()
+        self.vm.end_navigation.assert_called_once()
+        self.assertIsNone(self.vm.dynamic_target)
+        self.assertIsNone(self.c.target)
+        self.assertEqual(self.c.role,'follower')
+        self.c.busy=False
 
     def test_host_filters_disconnected_and_old_destination_routes(self):
         self.vm.destination=Point(5.01,-1)

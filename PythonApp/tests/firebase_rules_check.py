@@ -74,6 +74,24 @@ class RulesTests(unittest.TestCase):
         self.assertIsNone(self.host.request('GET','sessions/host/members/guest'))
         self.denied(lambda:self.guest.call('PUT','/sessions/host/viewer-route',wrong))
 
+    def test_follow_me_mode_location_and_route_permissions(self):
+        from navapp.models import Point,Route
+        from navapp.shared_journey import snapshot
+        data=self.host.call('POST','/link',{'mode':'follow_me','minutes':15,'location':{
+            'latitude':5,'longitude':-1,'accuracy':5,'captured_at':time.time()}})
+        self.guest.call('POST','/join',{'key':data['key']})
+        state=self.guest.call('GET','/sessions/host')
+        self.assertEqual(state['mode'],'follow_me');self.assertEqual(state['destination']['latitude'],5)
+        route=snapshot(Route((Point(5.01,-1),Point(5,-1)),1000,120),Point(5,-1))
+        self.guest.call('PUT','/sessions/host/viewer-route',route)
+        self.assertEqual(self.host.call('GET','/sessions/host')['followers'][0]['journey'],route)
+        self.denied(lambda:self.guest.request('PUT','sessions/host/meta/mode','meet_up'))
+        self.denied(lambda:self.host.request('PUT','sessions/host/meta/mode','meet_up'))
+        self.host.call('PUT','/sessions/host/location',{'latitude':5.02,'longitude':-1,'accuracy':5,'captured_at':time.time()})
+        self.assertEqual(self.guest.call('GET','/sessions/host')['destination']['latitude'],5.02)
+        self.host.call('DELETE','/sessions/host/location')
+        self.assertIsNone(self.guest.call('GET','/sessions/host')['destination'])
+
     def test_shared_journey_permissions_and_updates(self):
         from navapp.models import Point, Route
         from navapp.shared_journey import snapshot

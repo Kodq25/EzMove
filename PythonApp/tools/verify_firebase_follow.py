@@ -63,7 +63,18 @@ def main():
         denied(lambda:guest.call('POST','/join',{'key':result['key']}))
         host.call('DELETE',path);session=None
         denied(lambda:guest.call('GET',path))
-        print('PASS live Firebase: create/join, host and viewer routes, destination updates, movement, pause, revoke, stop, unauthorized access')
+        session=host.call('POST','/link',{'mode':'follow_me','minutes':5,'location':{
+            'latitude':4.91,'longitude':-1.76,'accuracy':5,'captured_at':time.time()}})
+        session['id']=session['session_id'];sid=session['id'];path='/sessions/'+sid
+        guest.call('POST','/join',{'key':session['key']})
+        state=guest.call('GET',path)
+        assert state['mode']=='follow_me' and state['destination']['latitude']==4.91
+        host.call('PUT',path+'/location',{'latitude':4.912,'longitude':-1.76,'accuracy':5,'captured_at':time.time()})
+        assert guest.call('GET',path)['destination']['latitude']==4.912
+        host.call('DELETE',path+'/location')
+        assert guest.call('GET',path)['destination'] is None
+        host.call('DELETE',path);session=None
+        print('PASS live Firebase: Meet Up and Follow Me, create/join, host and viewer routes, destination updates, movement, pause, revoke, stop, unauthorized access')
     except Exception as error:
         failed=True
         print('Live check failed:',type(error).__name__,str(error))

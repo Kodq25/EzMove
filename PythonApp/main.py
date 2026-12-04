@@ -258,7 +258,8 @@ class NavApp(HomeUI, App):
         center = CenterButton()
         center.bind(on_release=lambda *_: self.recenter())
         controls.add_widget(center)
-        controls.add_widget(button('Follow Me', lambda: show_follow(self),font_size='12sp'))
+        controls.add_widget(button('Meet Up', lambda: show_follow(self,'meet_up'),font_size='11sp'))
+        controls.add_widget(button('Follow Me', lambda: show_follow(self,'follow_me'),font_size='11sp'))
         controls.add_widget(button('Circle',self.open_circle,font_size='12sp'))
         north = NeutralAction(text='North up',size_hint_y=None,height=dp(48),bold=True)
         north.bind(on_release=lambda *_:self.north_up())
@@ -539,7 +540,7 @@ class NavApp(HomeUI, App):
     def end_navigation(self):
         if self.follow_session and self.follow_session.role == 'follower':
             self.follow_session.stop()
-        elif self.follow_session and self.follow_session.link_session:
+        elif self.follow_session and self.follow_session.link_session and self.follow_session.link_session.get('mode','meet_up')=='meet_up':
             self.follow_session.stop_link()
         try:
             if self.circle_manager and self.circle_manager.active_trip:

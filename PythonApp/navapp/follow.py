@@ -17,6 +17,7 @@ class FollowController:
         self.pending_key=pending_key
         self.worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix='follow')
         self.role=self.session=self.key=None
+        self.mode='meet_up'
         self.expires=0
         self.status='Not sharing'
         self.followers=[]
@@ -107,30 +108,42 @@ class FollowController:
         return bool(self.link_client and self.vm.route and self.vm.destination and
                     self.vm.session_id and not self.vm.preview and not self.vm.dynamic)
 
-    def generate_link(self,minutes=30):
+    @property
+    def can_generate_follow(self):
+        return bool(self.link_client and not self.location_wait_reason())
+
+    def generate_link(self,minutes=30,mode="meet_up"):
         if self.busy or self.link_session: return
         if not self.link_client:
             self.status='Sharing is not configured on this build.';self.notify();return
         if self.pending_link_stop or self.pending_stop:
             self.status='Finishing the previous session. Please try again shortly.';self.notify();return
-        if not self.can_generate_link:
+        if mode not in ('meet_up','follow_me'): return
+        if mode=='follow_me' and not self.can_generate_follow:
+            self.status=self.location_wait_reason() or 'Location sharing unavailable';self.notify();return
+        if mode=='meet_up' and not self.can_generate_link:
             self.status='Choose a destination on Home and tap Start route, then generate your private link.';self.notify();return
         destination=self.vm.destination
         route=self.vm.route
-        try: journey=snapshot(route,destination)
+        try: journey=snapshot(route,destination) if mode=="meet_up" else None
         except (ValueError,TypeError) as error:
             self.status=str(error);self.notify();return
-        self.status='Creating destination link?';self.notify()
+        self.status='Creating private link...';self.notify()
+        body={'minutes':minutes,'mode':mode}
+        if mode=='meet_up':
+            body.update(destination=journey['destination'],journey=journey)
+        else:
+            body['location']={'latitude':self.fix.point.latitude,'longitude':self.fix.point.longitude,
+                              'accuracy':self.fix.accuracy,'captured_at':self.fix_time}
         def complete(data):
             self.link_session={'session_id':data['session_id'],'key':data['key'],
                                'link':data['link'],'expires_at':data['expires_at'],
-                               'destination':data['destination'], 'journey':journey}
+                               'destination':data.get('destination'), 'journey':journey,'mode':mode}
+            self.mode=mode
             self.shared_route_object=route
             self.status='Private link ready';self.notify()
             self.tick()
-        self.job(lambda:self.link_client.call('POST','/link',{
-            'destination':{'latitude':destination.latitude,'longitude':destination.longitude},
-            'minutes':minutes,'journey':journey}),complete)
+        self.job(lambda:self.link_client.call('POST','/link',body),complete)
 
     def stop_link(self,defer=False):
         if not self.link_session: return
@@ -151,14 +164,17 @@ class FollowController:
         return None
 
     def on_fix(self,fix):
+        ready=self.can_generate_follow
         self.fix,self.fix_time=fix,self.clock()
+        if ready!=self.can_generate_follow:self.notify()
 
     def clear_target(self):
         self.target=None
 
     def receive_viewer_routes(self, followers):
         routes={}
-        meeting=self.vm.destination or (Point(**self.link_session['destination']) if self.link_session else None)
+        moving=bool(self.link_session and self.link_session.get('mode')=='follow_me')
+        meeting=self.vm.destination or (Point(**self.link_session['destination']) if self.link_session and self.link_session.get('destination') else None)
         for follower in followers:
             if not follower.get("connected") or not follower.get("journey"): continue
             try:
@@ -170,7 +186,7 @@ class FollowController:
                     destination, route=parse_journey(follower['journey'])
                     points=route.points
                     self._viewer_route_cache[uid]=(revision,destination,points)
-                if destination == meeting: routes[uid]=points
+                if moving or destination == meeting: routes[uid]=points
             except (ValueError,TypeError,KeyError): continue
         self._viewer_route_cache={uid:self._viewer_route_cache[uid] for uid in routes}
         self.viewer_routes=routes
@@ -229,14 +245,18 @@ class FollowController:
     def tick(self,*_):
         if self.closed: return
         now=self.clock()
-        if self.link_session and (not self.vm.session_id or not self.vm.route or not self.vm.destination) and getattr(self.vm,"last_end_status",None) != "completed":
+        if self.link_session and self.link_session.get("mode","meet_up")=="meet_up" and (not self.vm.session_id or not self.vm.route or not self.vm.destination) and getattr(self.vm,"last_end_status",None) != "completed":
             self.stop_link()
         if self.link_session and now>=self.link_session['expires_at']:
             self.stop_link()
         if self.role and now>=self.expires:
             self.stop();return
         if self.role=='follower' and self.target and now-self.target_seen>20:
-            self.clear_target();self.status='Target location is stale; waiting…';self.notify()
+            self.clear_target()
+            if self.mode=='follow_me':
+                if self.vm.route or self.vm.loading: self.vm.end_navigation()
+                self.vm.dynamic=True;self.vm.dynamic_target=None;self.last_destination=None
+            self.status='Target location is stale; waiting';self.notify()
         if self.busy: return
         if self.pending_stop:
             sid,role=self.pending_stop
@@ -267,7 +287,7 @@ class FollowController:
         if self.link_session and not self.paused and not self.session:
             link=self.link_session;fix=self.fix;captured=self.fix_time;destination=self.vm.destination
             route=self.vm.route
-            needs_journey=bool(route and destination and (route is not self.shared_route_object or destination != Point(**link['destination'])))
+            needs_journey=bool(link.get("mode","meet_up")=="meet_up" and route and destination and (route is not self.shared_route_object or destination != Point(**link['destination'])))
             try: journey=snapshot(route,destination) if needs_journey else None
             except (ValueError,TypeError) as error:
                 self.status=str(error);self.notify();return
@@ -344,7 +364,7 @@ class FollowController:
                 else:
                     self.client.call('DELETE',f'/sessions/{sid}/location')
             data=self.client.call('GET',f'/sessions/{sid}')
-            if viewer_journey and data.get('destination') == viewer_journey['destination']:
+            if viewer_journey and ((data.get('mode')=='follow_me' and data.get('location')) or data.get('destination') == viewer_journey['destination']):
                 self.client.call('PUT',f'/sessions/{sid}/viewer-route',viewer_journey)
                 data['_viewer_uploaded']=True
             if link_destination: data['_link_destination']=link_destination
@@ -356,6 +376,7 @@ class FollowController:
             if self.link_session and updated_destination:
                 self.link_session['destination']=updated_destination
             self.followers=data.get('followers',[])
+            self.mode=data.get("mode","meet_up")
             location=data.get('location')
             if role=='host':
                 if data.get('key'): self.key=data['key']
@@ -366,6 +387,23 @@ class FollowController:
                     self.target_seen=location['updated']
                 else:
                     self.clear_target()
+                if self.mode=='follow_me':
+                    self.host_route=()
+                    if not self.target:
+                        if self.vm.route or self.vm.loading: self.vm.end_navigation()
+                        self.vm.dynamic=True;self.vm.dynamic_target=None
+                        self.last_destination=None
+                        self.status='Host location is unavailable or stale; waiting for a fresh update'
+                        self.notify();return
+                    destination=self.target
+                    self.vm.dynamic_target=destination
+                    moved=self.last_destination is None or distance(self.last_destination,destination)>=30
+                    fresh=self.fix and self.fix.accuracy<=50 and 0<=self.clock()-self.fix_time<=20
+                    if fresh and not self.vm.loading and (not self.vm.route or moved) and self.clock()-self.last_route>=10:
+                        self.last_route=self.clock();self.last_destination=destination
+                        self.vm.request_route(self.fix.point,destination)
+                    self.status='Following the host live location' if fresh else 'Waiting for your location to route to the host'
+                    self.notify();return
                 journey=data.get('journey')
                 if journey:
                     if journey.get('revision') != self.host_journey_revision:

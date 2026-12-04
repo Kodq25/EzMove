@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#102a43"><title>Follow a route · EzMove</title>
+  <meta name="theme-color" content="#102a43"><title>Meet Up or Follow Me · EzMove</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/links.css">
 </head>
 <body>
   <main id="join-card" class="card">
-    <h1>Follow this route</h1>
-    <p>Open or paste the private link shared with you to view the live route. Keep this link private.</p>
+    <h1>Meet Up or Follow Me</h1>
+    <p>Open or paste the private link shared with you to join their meeting point or follow their live location. Keep this link private.</p>
     <p>Joining shares your calculated route with the host. Stop Following removes it.</p>
     <form id="link-form">
       <label for="private-link">Private sharing link</label>
@@ -26,7 +26,7 @@
   <section id="map-screen" hidden aria-label="Live route map">
     <div id="map"></div>
     <aside id="panel">
-      <div class="panel-head"><strong>EzMove Follow</strong><button id="stop" class="quiet">Stop Following</button></div>
+      <div class="panel-head"><strong id="session-title">Meet Up</strong><button id="stop" class="quiet">Stop Following</button></div>
       <div class="route-legend"><span class="host-route-key">Host's route (purple dashed)</span> &middot; <span class="viewer-route-key">Your route (blue)</span></div>
       <div id="host-summary" role="status">Loading the host's planned route...</div>
       <button id="locate" class="quiet" type="button">Use my location</button>

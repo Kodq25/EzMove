@@ -47,3 +47,15 @@ class RealtimeTransportTests(unittest.TestCase):
         result=client.call('POST','/join',{'key':'a'*22})
         self.assertEqual(result['id'],'host')
         self.assertEqual(client.request.call_args.args[1],'sessions/host/members/guest')
+
+    def test_follow_me_creation_initial_location_and_mode(self):
+        client=self.client();client.request=Mock(return_value=None)
+        client.call('POST','/link',{'mode':'follow_me','minutes':15,'location':{'latitude':5,'longitude':-1,'accuracy':5,'captured_at':1000}})
+        saved=client.request.call_args_list[1].args[2]
+        self.assertEqual(saved['meta']['mode'],'follow_me');self.assertEqual(saved['location']['updated'],1000000)
+        self.assertNotIn('destination',saved)
+
+    def test_follow_me_rejects_missing_location(self):
+        client=self.client();client.request=Mock()
+        with self.assertRaises(FollowError):client.call('POST','/link',{'mode':'follow_me','minutes':15})
+        client.request.assert_not_called()

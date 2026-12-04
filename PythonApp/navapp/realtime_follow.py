@@ -66,7 +66,7 @@ class RealtimeFollowClient:
             data = self.create(uid, value)
             return {'session_id':data['id'], 'key':data['key'],
                     'link':'https://ezmove-web.vercel.app/join#'+data['key'],
-                    'expires_at':data['expires_at'], 'destination':value.get('destination'), 'journey':value.get('journey')}
+                    'expires_at':data['expires_at'], 'mode':value.get('mode','meet_up'), 'destination':value.get('destination'), 'journey':value.get('journey')}
         if method == 'DELETE' and path.startswith('/session/') and len(path.split('/')) == 3:
             return self.call('DELETE','/sessions/'+self.segment(path.rsplit('/',1)[-1]))
         if method == 'PUT' and path.startswith('/sessions/') and path.endswith('/viewer-route'):
@@ -148,11 +148,24 @@ class RealtimeFollowClient:
         minutes = body.get('minutes', 30)
         if body.get('consent') is not True or type(minutes) is not int or not 5 <= minutes <= 120:
             raise FollowError('Consent and a valid duration are required', 422)
+        mode=body.get('mode','meet_up')
+        if mode not in ('meet_up','follow_me'): raise FollowError('Invalid sharing mode',422)
+        initial=None
+        if mode=='follow_me':
+            from .models import Point, Fix
+            initial=dict(body.get('location') or {})
+            captured=initial.pop('captured_at',0)
+            try: Fix(Point(initial['latitude'],initial['longitude']),initial['accuracy'])
+            except (KeyError,ValueError,TypeError): raise FollowError('A fresh accurate location is required',422) from None
+            if initial['accuracy']>50 or not self.clock()-15<=captured<=self.clock()+5:
+                raise FollowError('A fresh accurate location is required',422)
+            initial['updated']=round(captured*1000)
         key = secrets.token_urlsafe(16)
         root = 'sessions/' + uid
         old = self.request('GET', root)
         expires = round((self.clock()+minutes*60)*1000)
-        value={'meta': {'created': STAMP, 'expires': expires}, 'secret': key}
+        value={'meta': {'created': STAMP, 'expires': expires, 'mode':mode}, 'secret': key}
+        if initial: value['location']=initial
         if body.get('destination') is not None:
             from .models import Point
             point=Point(**body['destination'])
@@ -213,6 +226,10 @@ class RealtimeFollowClient:
             location = dict(location, updated=location['updated']/1000)
             if not 0 <= self.clock()-location['updated'] <= 20:
                 location = None
-        return {'id': sid, 'expires_at': meta['expires']/1000, 'status': 'active',
+        mode=meta.get('mode','meet_up')
+        if mode=='follow_me':
+            journey=None
+            destination={'latitude':location['latitude'],'longitude':location['longitude']} if location else None
+        return {'id': sid, 'expires_at': meta['expires']/1000, 'status': 'active', 'mode':mode,
                 'location': location, 'followers': followers, 'journey':journey, 'destination':destination,
                 **({'key': data['secret']} if sid == uid else {})}

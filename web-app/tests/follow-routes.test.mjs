@@ -11,14 +11,14 @@ function harness(fetch) {
  const element=id=>{if(!elements.has(id))elements.set(id,{textContent:'',value:'',hidden:false,addEventListener(){}});return elements.get(id);};
  const bounds={extend(){return this;}};
  const layer=(type,data,opts)=>({type,data,opts,setLatLng(){return this;},setRadius(){return this;},bindTooltip(){return this;},addTo(){lines.push(this);return this;},getBounds(){return bounds;}});
- const map={removeLayer(){},fitBounds(){},remove(){},distance(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])*100000;}};
+ const map={setView(){},removeLayer(){},fitBounds(){},remove(){},distance(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])*100000;}};
  let now=100000;
  const context=vm.createContext({crypto:webcrypto,TextEncoder,window:{EZMOVE_FIREBASE_CONFIG:{}},location:{hash:'',pathname:'/join',origin:'https://ezmove-web.vercel.app'},history:{replaceState(){}},document:{querySelector:element},URL,URLSearchParams,AbortController,setTimeout,clearTimeout,clearInterval,navigator:{geolocation:{clearWatch(){}}},Date:{now:()=>now},validJourney,validRoute,
  L:{marker:(p,o)=>layer('marker',p,o),circle:(p,o)=>layer('circle',p,o),polyline:(p,o)=>layer('host',p,o),geoJSON:(p,o)=>layer('viewer',p,o),divIcon:o=>o},
  fetch:async(url,options)=>{urls.push(url);return fetch(url,options);},testMap:map});
  let source=fs.readFileSync(new URL('../join.js',import.meta.url),'utf8').replace(/^\uFEFF?import [^\r\n]*\r?\n/,'');
  vm.runInContext(source+`\nmap=testMap;joined=true;destination={latitude:5.01,longitude:-1.01};
- globalThis.check={onPosition,locationError,authenticate,setAuth:x=>authState=x,auth:()=>authState,joined:()=>joined,applyHostJourney,updateLocations,requestRoute,endViewing,refreshState,pending:()=>pendingViewerJourney,extractPrivateKey,setDatabase:fn=>databaseRequest=fn};`,context);
+ globalThis.check={mode:value=>sharingMode=value,onPosition,locationError,authenticate,setAuth:x=>authState=x,auth:()=>authState,joined:()=>joined,applyHostJourney,updateLocations,requestRoute,endViewing,refreshState,pending:()=>pendingViewerJourney,extractPrivateKey,setDatabase:fn=>databaseRequest=fn};`,context);
  return {api:context.check,lines,urls,elements,advance:()=>now+=11000};
 }
 test('host route renders without viewer GPS; reroute replaces geometry',()=>{
@@ -101,4 +101,15 @@ test('failed token refresh keeps anonymous identity and shares one request',asyn
  assert.equal(results[0].status,'rejected');assert.equal(results[1].status,'rejected');
  assert.equal(h.api.auth().uid,'viewer');assert.equal(h.urls.length,1);
  assert.match(h.urls[0].toString(),/securetoken/);
+});
+
+test('Follow Me routes to moving host with rate limit and pauses on stale host',async()=>{
+ const h=harness(async()=>({ok:true,json:async()=>({code:'Ok',routes:[route]})}));h.api.mode('follow_me');
+ const update=lat=>h.api.updateLocations({destination:lat===null?null:{latitude:lat,longitude:-1},participants:{}});
+ update(5.01);await h.api.requestRoute(5,-1);assert.equal(h.urls.length,1);
+ update(5.02);await h.api.requestRoute(5,-1);assert.equal(h.urls.length,1);
+ h.advance();await h.api.requestRoute(5,-1);assert.equal(h.urls.length,2);
+ assert.match(h.urls[1],/;-1,5.02/);
+ update(null);h.advance();await h.api.requestRoute(5,-1);assert.equal(h.urls.length,2);
+ assert.equal(h.api.pending(),null);assert.equal(h.api.joined(),true);
 });

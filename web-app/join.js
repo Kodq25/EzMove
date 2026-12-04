@@ -4,6 +4,7 @@ const FOLLOW_ORIGINS = new Set(['https://ezmove-web.vercel.app','https://ezmoveg
 const initialKey = location.hash.slice(1);
 if (initialKey) history.replaceState(null, '', location.pathname);
 let sessionId = '';
+let sharingMode='meet_up', lastRoutedTarget=null;
 const pinForm = document.querySelector('#link-form');
 const pinError = document.querySelector('#link-error');
 const joinCard = document.querySelector('#join-card');
@@ -119,8 +120,10 @@ pinForm.addEventListener('submit', async event => {
     if (sessionId === authState.uid) throw new Error('You cannot follow yourself.');
     participantId = authState.uid;
     await databaseRequest('PUT', `followV1/sessions/${sessionId}/members/${participantId}`, {key, seen:{'.sv':'timestamp'}});
-    destination = await databaseRequest('GET', `followV1/sessions/${sessionId}/destination`);
-    if (!destination) throw new Error('This session has no shared route destination.');
+    const meta=await databaseRequest('GET',`followV1/sessions/${sessionId}/meta`);
+    sharingMode=meta?.mode || 'meet_up';
+    destination=sharingMode==='follow_me' ? null : await databaseRequest('GET', `followV1/sessions/${sessionId}/destination`);
+    if (sharingMode==='meet_up' && !destination) throw new Error('This session has no meeting destination.');
     joinCard.hidden = true; mapScreen.hidden = false;
     joined = true; viewGeneration += 1; startMap();
   } catch (error) { pinError.textContent = error.message; }
@@ -129,12 +132,12 @@ pinForm.addEventListener('submit', async event => {
 document.querySelector('#private-link').value = initialKey ? location.origin+'/join#'+initialKey : '';
 
 function startMap() {
-  hostRouteLine = null; hostRevision = null; currentFix = null; hostSummary = ''; lastRouteAttempt = 0;
+  hostRouteLine = null; hostRevision = null; currentFix = null; hostSummary = ''; lastRouteAttempt = 0;lastRoutedTarget=null;
   selfMarker = null; destinationMarker = null; accuracyRing = null; routeLine = null; lastRouteOrigin = null; otherMarkers.clear(); routeSummary = '';
-  map = L.map('map').setView([destination.latitude, destination.longitude], 14);
+  map = L.map('map').setView(destination ? [destination.latitude,destination.longitude] : [0,0],destination ? 14 : 2);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
-  destinationMarker = L.marker([destination.latitude, destination.longitude]).addTo(map)
-    .bindTooltip('Shared destination', { permanent: true, direction: 'top', className: 'destination-label' });
+  if(destination) destinationMarker=L.marker([destination.latitude,destination.longitude]).addTo(map)
+    .bindTooltip('Meeting point',{permanent:true,direction:'top',className:'destination-label'});
   refreshState();
   refreshTimer = setInterval(refreshState, 2500);
   requestLocation();
@@ -164,14 +167,17 @@ async function refreshState() {
     ]);
     if (!joined || view !== viewGeneration) return;
     if (!meta) { endViewing('This sharing session has ended.'); return; }
-    const nextDestination = journey?.destination || await databaseRequest('GET', `followV1/sessions/${sessionId}/destination`);
+    sharingMode=meta.mode || 'meet_up';
+    let nextDestination = sharingMode==='follow_me' ? null : journey?.destination || await databaseRequest('GET', `followV1/sessions/${sessionId}/destination`);
     let host = null;
     try { host = await databaseRequest('GET', `followV1/sessions/${sessionId}/location`); }
     catch (_) { await databaseRequest('GET', `followV1/sessions/${sessionId}/meta`); }
     if (!joined || view !== viewGeneration) return;
+    if(host && (Date.now()-host.updated>20000 || host.accuracy>50))host=null;
+    if(sharingMode==='follow_me' && host)nextDestination={latitude:host.latitude,longitude:host.longitude};
     updateLocations({meta, destination:nextDestination, journey, participants:host ? {host:{...host,role:'host'}} : {}});
     const pending=pendingViewerJourney;
-    if (pending && pending.destination.latitude===nextDestination.latitude && pending.destination.longitude===nextDestination.longitude) {
+    if (pending && nextDestination && (sharingMode==='follow_me' || (pending.destination.latitude===nextDestination.latitude && pending.destination.longitude===nextDestination.longitude))) {
       try {
         await databaseRequest('PUT',`followV1/sessions/${sessionId}/members/${participantId}/journey`,pending);
         if(pendingViewerJourney===pending) pendingViewerJourney=null;
@@ -208,8 +214,26 @@ function applyHostJourney(journey) {
   if (first && !selfMarker) map.fitBounds(hostRouteLine.getBounds(),{paddingTopLeft:[36,36],paddingBottomRight:[36,220],maxZoom:16});
 }
 function updateLocations(state) {
-  applyHostJourney(state.journey);
-  if (state.destination && (state.destination.latitude !== destination.latitude || state.destination.longitude !== destination.longitude)) {
+  document.querySelector('#session-title').textContent=sharingMode==='follow_me' ? 'Follow Me' : 'Meet Up';
+  document.querySelector('.host-route-key').hidden=sharingMode==='follow_me';
+  if(sharingMode==='follow_me') {
+    if(hostRouteLine){map.removeLayer(hostRouteLine);hostRouteLine=null;}
+    hostSummary=state.destination ? 'Your destination is the host live location.' : 'Host location is stale or unavailable. Guidance is paused.';
+    if(!state.destination){
+      destination=null;pendingViewerJourney=null;lastRouteOrigin=null;lastRoutedTarget=null;
+      routeGeneration++;routeAbort?.abort();routePending=false;routeSummary='';
+      if(routeLine){map.removeLayer(routeLine);routeLine=null;}
+      if(destinationMarker){map.removeLayer(destinationMarker);destinationMarker=null;}
+    } else {
+      const first=!destination;
+      destination=state.destination;
+      if(!destinationMarker)destinationMarker=L.marker([destination.latitude,destination.longitude]).addTo(map)
+        .bindTooltip('Host live location',{permanent:true,direction:'top',className:'destination-label'});
+      else destinationMarker.setLatLng([destination.latitude,destination.longitude]);
+      if(first && !selfMarker)map.setView([destination.latitude,destination.longitude],15);
+    }
+  } else applyHostJourney(state.journey);
+  if (sharingMode==='meet_up' && state.destination && (!destination || state.destination.latitude !== destination.latitude || state.destination.longitude !== destination.longitude)) {
     destination = state.destination;
     pendingViewerJourney=null;
     routeGeneration += 1; routeAbort?.abort(); routePending = false; lastRouteOrigin = null; lastRouteAttempt = 0;
@@ -245,7 +269,7 @@ async function onPosition(position) {
   const here = [latitude, longitude], firstFix = !selfMarker;
   if (firstFix) selfMarker = L.marker(here, { icon: markerIcon('self') }).addTo(map).bindTooltip('Your location');
   selfMarker.setLatLng(here);
-  if (firstFix) map.fitBounds(hostRouteLine ? hostRouteLine.getBounds().extend(here) : [here, [destination.latitude,destination.longitude]], {paddingTopLeft:[36,36],paddingBottomRight:[36,220],maxZoom:15});
+  if (firstFix) map.fitBounds(hostRouteLine ? hostRouteLine.getBounds().extend(here) : destination ? [here,[destination.latitude,destination.longitude]] : [here], {paddingTopLeft:[36,36],paddingBottomRight:[36,220],maxZoom:15});
   if (!accuracyRing) accuracyRing = L.circle(here, { radius: accuracy, color: '#1478e8', fillOpacity: .1, weight: 1 }).addTo(map);
   accuracyRing.setLatLng(here).setRadius(accuracy);
   currentAccuracy = accuracy; currentFix = here;currentFixTime=Date.now();
@@ -259,13 +283,14 @@ async function onPosition(position) {
 async function requestRoute(lat, lon) {
   if (!joined || !destination || routePending) return;
   const origin=[lat,lon], now=Date.now();
-  if (lastRouteOrigin && map.distance(origin,lastRouteOrigin)<20) return;
+  const hostMoved=sharingMode==='follow_me' && lastRoutedTarget && map.distance([destination.latitude,destination.longitude],[lastRoutedTarget.latitude,lastRoutedTarget.longitude])>=30;
+  if (lastRouteOrigin && map.distance(origin,lastRouteOrigin)<20 && !hostMoved) return;
   if (now-lastRouteAttempt<10000) return;
   lastRouteAttempt=now; routePending=true;
   const generation=++routeGeneration, target={...destination};
   routeAbort=new AbortController();
   const controller=routeAbort, timer=setTimeout(()=>controller.abort(),15000);
-  routeSummary='Calculating your route to the shared destination...';renderSummary();
+  routeSummary=sharingMode==='follow_me' ? 'Calculating your route to the host...' : 'Calculating your route to the meeting point...';renderSummary();
   const url=`https://router.project-osrm.org/route/v1/driving/${lon},${lat};${target.longitude},${target.latitude}?overview=full&geometries=geojson`;
   try {
     const response=await fetch(url,{signal:controller.signal}), data=await response.json();
@@ -280,7 +305,7 @@ async function requestRoute(lat, lon) {
     if (!pendingViewerJourney) setMessage('This route is too large to share with the host.');
     if (routeLine) map.removeLayer(routeLine);
     routeLine=L.geoJSON(route.geometry,{style:{color:'#2563eb',weight:4,opacity:.95}}).addTo(map);
-    lastRouteOrigin=origin;
+    lastRouteOrigin=origin;lastRoutedTarget=target;
     routeSummary=`${currentAccuracy>50?'Approximate start - ':''}Your route: ${(route.distance/1000).toFixed(1)} km - about ${Math.max(1,Math.round(route.duration/60))} min`;
     renderSummary();
   } catch (error) {

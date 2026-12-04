@@ -121,6 +121,9 @@
             },
             "$other": {
               ".validate": false
+            },
+            "mode": {
+              ".validate": "(newData.val() == 'meet_up' || newData.val() == 'follow_me') && (!data.exists() || newData.val() == data.val() || newData.parent().child('created').val() != data.parent().child('created').val())"
             }
           },
           "secret": {
@@ -141,7 +144,7 @@
                 ".validate": false
               },
               "journey": {
-                ".validate": "newData.hasChildren(['points','destination','distance','duration','revision']) && newData.child('destination/latitude').val() == root.child('followV1/sessions').child($sid).child('destination/latitude').val() && newData.child('destination/longitude').val() == root.child('followV1/sessions').child($sid).child('destination/longitude').val()",
+                ".validate": "newData.hasChildren(['points','destination','distance','duration','revision']) && (root.child('followV1/sessions').child($sid).child('meta/mode').val() == 'follow_me' || (newData.child('destination/latitude').val() == root.child('followV1/sessions').child($sid).child('destination/latitude').val() && newData.child('destination/longitude').val() == root.child('followV1/sessions').child($sid).child('destination/longitude').val()))",
                 "points": {
                   ".validate": "newData.hasChildren(['0','1'])",
                   "$index": {

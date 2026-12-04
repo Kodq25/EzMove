@@ -8,7 +8,7 @@ Follow viewer, customer API portal, and PIN-gated administrator portal.
 The repository-root `vercel.json` deploys the static viewer from `web-app` as
 the public `web` service. The service rewrites `/join` (and older
 `/join/<session_id>` URLs) to `join.html`, `/circle/<circle_id>` to the circle join page, `/api-portal/` to the
-customer key dashboard, and `/admin` to the admin portal. Follow Me uses
+customer key dashboard, and `/admin` to the admin portal. Meet Up and Follow Me use
 Firebase directly; Circles and the API portals still use the FastAPI service.
 
 1. Import the repository into Vercel and keep the project root directory at the
@@ -81,3 +81,7 @@ approved `MNOTIFY_INTL_TEMPLATE_ID`. See the
 [MNotify BMS SMS documentation](https://readthedocs.mnotify.com/) for current
 API requirements. `MNOTIFY_BASE_URL` defaults to
 `https://api.mnotify.com/api`.
+
+## Sharing modes
+
+Meet Up shows the host's planned route and calculates the viewer's route to the same destination. Follow Me calculates a route to the host's moving live location without requiring the host to start a route. The link carries access to the session; its Firebase metadata determines the mode automatically. Existing sessions without mode metadata use Meet Up. See `../PythonApp/FIREBASE_FOLLOW.md` for location freshness, rerouting, and access rules.

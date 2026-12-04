@@ -35,7 +35,7 @@ class Check(App):
             assert len([w for w in self.popup.walk() if isinstance(w,DurationChoice)]) == 1
             b=self.buttons();assert b['Generate Private Link'].disabled
             b['60 min'].dispatch('on_release');assert not b['Generate Private Link'].disabled
-            b['Generate Private Link'].dispatch('on_release');self.follow_session.generate_link.assert_called_once_with(60)
+            b['Generate Private Link'].dispatch('on_release');self.follow_session.generate_link.assert_called_once_with(60,"meet_up")
             self.follow_session.busy=True;self.follow_dialog_refresh();assert b['Generate Private Link'].disabled
             self.follow_session.busy=False
             self.follow_session.link_session=dict(session_id='test',key='a'*22,link='https://example.com/join',expires_at=2000000000)
@@ -50,7 +50,7 @@ class Check(App):
             b['Stop Sharing'].dispatch('on_release');self.follow_session.stop_link.assert_called_once()
             self.follow_session.link_session=None
             self.follow_session.can_generate_link=False;self.follow_dialog_refresh()
-            assert not self.buttons()['Generate Private Link'].disabled
+            assert self.buttons()['Generate Private Link'].disabled
             self.follow_session.can_generate_link=True;self.follow_dialog_refresh()
             self.follow_session.pending_link_stop=True;self.follow_dialog_refresh()
             assert not self.buttons()['Generate Private Link'].disabled
@@ -68,9 +68,13 @@ class Check(App):
             assert not self.buttons()['Close'].disabled
             self.popup.export_to_png(str(Path(__file__).resolve().parents[1]/'bin/follow-dialog-small.png'))
             self.popup.dismiss();assert not hasattr(self,'follow_dialog_refresh')
-            theme.select('dark');self.popup=show_follow(self)
+            theme.select('dark');self.follow_session.can_generate_follow=True
+            self.popup=show_follow(self,'follow_me')
+            self.buttons()['15 min'].dispatch('on_release')
+            self.buttons()['Generate Private Link'].dispatch('on_release')
+            self.follow_session.generate_link.assert_called_with(15,'follow_me')
             self.popup.dismiss()
-            print('FOLLOW_UI_OK: duration selection, callbacks, busy state, PIN actions, active route requirement, pending stop, small screen, cleanup')
+            print('FOLLOW_UI_OK: duration selection, callbacks, busy state, mode selection, active route requirement, pending stop, small screen, cleanup')
             self.finish()
         except BaseException as e:self.finish(e)
     def finish(self,error=None):
